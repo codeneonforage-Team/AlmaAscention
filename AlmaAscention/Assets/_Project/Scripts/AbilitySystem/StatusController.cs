@@ -6,7 +6,7 @@ using CNF.Data;
 namespace CNF.AbilitySystem
 {
     /// <summary>
-    /// 턴 되감기(재회/Regain 권능 등)를 위해 특정 시점의 캐릭터 체력, 방어도, 마나, 생존 여부 및 모든 버프/디버프 스택을 통째로 보존하는 런타임 스냅샷.
+    /// 특정 시점의 캐릭터 체력, 방어도, 마나, 생존 여부 및 모든 버프/디버프 스택을 통째로 보존하는 런타임 스냅샷.
     /// </summary>
     public readonly struct StatusSnapshot
     {
@@ -130,7 +130,7 @@ namespace CNF.AbilitySystem
         }
 
         /// <summary>
-        /// [재회(턴 되감기) 권능 연동용]: 현재 시점의 체력, 방어도, 마나, 생존 상태, 3타 카운터 및 모든 상태이상(Dictionary)을 깊은 복사해 스냅샷으로 반환합니다.
+        /// 현재 시점의 체력, 방어도, 마나, 생존 상태, 3타 카운터 및 모든 상태이상(Dictionary)을 깊은 복사해 스냅샷으로 반환합니다.
         /// </summary>
         public StatusSnapshot CaptureSnapshot()
         {
@@ -147,7 +147,7 @@ namespace CNF.AbilitySystem
         }
 
         /// <summary>
-        /// [재회(턴 되감기) 권능 연동용]: 저장해 둔 스냅샷 시점으로 캐릭터의 모든 스탯, 3타 카운터, 버프/디버프 상태를 즉시 복원합니다.
+        /// 저장해 둔 스냅샷 시점으로 캐릭터의 모든 스탯, 3타 카운터, 버프/디버프 상태를 즉시 복원합니다.
         /// </summary>
         public void RestoreSnapshot(StatusSnapshot snapshot)
         {

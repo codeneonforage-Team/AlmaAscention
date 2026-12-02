@@ -1591,6 +1591,7 @@ MonoBehaviour:
   buttonFontSize: 62
   buttonSpacing: 12
   gameSceneName: TerminalScene
+  continueSceneName: BattleScene
   startButton:
     button: {fileID: 6106943708919536511}
     label: {fileID: 2160811780215949725}
@@ -1622,7 +1623,19 @@ MonoBehaviour:
     interactable: 1
     onClick:
       m_PersistentCalls:
-        m_Calls: []
+        m_Calls:
+        - m_Target: {fileID: 4630789161928534153}
+          m_TargetAssemblyTypeName: TitleSceneUI, Assembly-CSharp
+          m_MethodName: ContinueGame
+          m_Mode: 0
+          m_Arguments:
+            m_ObjectArgument: {fileID: 0}
+            m_ObjectArgumentAssemblyTypeName:
+            m_IntArgument: 0
+            m_FloatArgument: 0
+            m_StringArgument:
+            m_BoolArgument: 0
+          m_CallState: 2
   settingsButton:
     button: {fileID: 3743287194389012046}
     label: {fileID: 1547381808659706456}
@@ -1632,7 +1645,19 @@ MonoBehaviour:
     interactable: 1
     onClick:
       m_PersistentCalls:
-        m_Calls: []
+        m_Calls:
+        - m_Target: {fileID: 4630789161928534153}
+          m_TargetAssemblyTypeName: TitleSceneUI, Assembly-CSharp
+          m_MethodName: OpenSettings
+          m_Mode: 0
+          m_Arguments:
+            m_ObjectArgument: {fileID: 0}
+            m_ObjectArgumentAssemblyTypeName:
+            m_IntArgument: 0
+            m_FloatArgument: 0
+            m_StringArgument:
+            m_BoolArgument: 0
+          m_CallState: 2
   quitButton:
     button: {fileID: 8555314905278675439}
     label: {fileID: 5373295249361643120}

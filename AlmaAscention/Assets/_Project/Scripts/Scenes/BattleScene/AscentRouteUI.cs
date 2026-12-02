@@ -15,12 +15,26 @@ public sealed class AscentRouteUI : MonoBehaviour
 
     private AscentRun run;
     private Action<MonsterDataSO> onBattleSelected;
+    public const string SaveFailureMessage = "등반 기록을 저장하지 못했습니다. 저장 공간과 쓰기 권한을 확인하세요.";
+    public bool SaveFailed
+    {
+        get => saveFailed;
+        set
+        {
+            saveFailed = value;
+            if (run != null) RefreshResources();
+        }
+    }
+    private bool saveFailed;
+    private string detail;
 
     public void Initialize(AscentRun ascent, Action<MonsterDataSO> startBattle)
     {
         run = ascent;
         onBattleSelected = startBattle;
-        ShowProgress();
+        if (run.RewardPending) ShowReward();
+        else if (run.State == AscentState.InNode) ShowCurrentNode(RouteEncounter.Resolve(run.Current, run.Stage));
+        else ShowProgress();
     }
 
     public void ShowProgress(string outcome = "")
@@ -93,6 +107,11 @@ public sealed class AscentRouteUI : MonoBehaviour
         var type = run.Choices[index].Type;
         if ((type == RouteNodeType.Battle || type == RouteNodeType.Boss) && monster == null) return;
         if (!run.TryChoose(index)) return;
+        ShowCurrentNode(monster);
+    }
+
+    private void ShowCurrentNode(MonsterDataSO monster)
+    {
         switch (run.Current.Type)
         {
             case RouteNodeType.Rest:
@@ -185,12 +204,19 @@ public sealed class AscentRouteUI : MonoBehaviour
         gameObject.SetActive(true);
         location.text = $"스테이지 {run.Stage} / {AscentRun.StageCount}     ·     {run.Step} / {AscentRun.StepsPerStage} 단계";
         heading.text = title;
-        resources.text = $"체력 {run.HP} / {run.MaxHP}     ·     골드 {run.Gold}     ·     덱 {run.Deck.Count}장\n{detail}";
+        this.detail = detail;
+        RefreshResources();
         foreach (var button in buttons)
         {
             button.onClick.RemoveAllListeners();
             button.gameObject.SetActive(false);
         }
+    }
+
+    private void RefreshResources()
+    {
+        resources.text = $"체력 {run.HP} / {run.MaxHP}     ·     골드 {run.Gold}     ·     덱 {run.Deck.Count}장\n{detail}";
+        if (SaveFailed) resources.text += "\n" + SaveFailureMessage;
     }
 
     private void ActionButton(int index, string caption, UnityAction action, bool enabled = true)

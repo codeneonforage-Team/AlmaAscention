@@ -75,6 +75,18 @@ namespace AlmaAscention.Shop
             _cardOffersView = _cardOffers.AsReadOnly();
         }
 
+        internal void RestoreStock(IEnumerable<ShopCardOffer> cards, ShopRelicOffer relic,
+            ShopPotionOffer potion, int removalPrice, bool removalUsed)
+        {
+            _cardOffers.Clear();
+            _cardOffers.AddRange(cards);
+            RelicOffer = relic;
+            PotionOffer = potion;
+            CardRemovalPrice = removalPrice;
+            IsCardRemovalUsed = removalUsed;
+            Changed?.Invoke();
+        }
+
         /// <summary>
         /// 상점 진입 시 진열대를 새로 구성합니다.
         /// 13번 황금색 깃털(GoldenFeather) 보유 시 희귀(Rare) 카드가 진열될 확률이 자동으로 높아집니다.

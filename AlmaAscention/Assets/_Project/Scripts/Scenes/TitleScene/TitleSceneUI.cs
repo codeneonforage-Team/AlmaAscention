@@ -1,6 +1,7 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.SceneManagement;
 
 /// <summary>Edits the title menu appearance and exposes its button actions.</summary>
 [DisallowMultipleComponent]
@@ -25,17 +26,20 @@ public sealed class TitleSceneUI : MonoBehaviour
             this.textColor = textColor;
         }
 
-        public void Apply(float fontSize, Vector2 size)
+        public void Apply(float fontSize, Vector2 size, bool available = true)
         {
+            bool enabled = interactable && available;
             if (label != null)
             {
                 label.text = text;
                 label.fontSize = fontSize;
-                label.color = textColor;
+                var color = textColor;
+                if (!enabled) color.a *= .45f;
+                label.color = color;
             }
 
             if (button == null) return;
-            button.interactable = interactable;
+            button.interactable = enabled;
             if (button.targetGraphic != null) button.targetGraphic.color = backgroundColor;
             var layout = button.GetComponent<UnityEngine.UI.LayoutElement>();
             if (layout != null)
@@ -81,6 +85,7 @@ public sealed class TitleSceneUI : MonoBehaviour
 
     [Header("Scene Navigation")]
     [SerializeField] private string gameSceneName = "TerminalScene";
+    [SerializeField] private string continueSceneName = "BattleScene";
 
     [Header("Buttons / Click Events")]
     [SerializeField] private MenuButton startButton = new MenuButton("게임시작", new Color(.76f, .64f, .38f, 1), new Color(.055f, .07f, .1f, 1));
@@ -88,10 +93,13 @@ public sealed class TitleSceneUI : MonoBehaviour
     [SerializeField] private MenuButton settingsButton = new MenuButton("설정", new Color(.12f, .17f, .25f, 1), new Color(.94f, .96f, 1, 1));
     [SerializeField] private MenuButton quitButton = new MenuButton("종료", new Color(.12f, .17f, .25f, 1), new Color(.94f, .96f, 1, 1));
 
-    private void Awake() => ApplyAppearance();
+    private AscentRun savedRun;
+    private bool loadingScene;
 
     private void OnEnable()
     {
+        AscentSave.TryLoad(out savedRun);
+        ApplyAppearance();
         startButton?.Bind();
         continueButton?.Bind();
         settingsButton?.Bind();
@@ -108,13 +116,24 @@ public sealed class TitleSceneUI : MonoBehaviour
 
     public void StartGame()
     {
-        if (!Application.CanStreamedLevelBeLoaded(gameSceneName))
-        {
-            Debug.LogError($"Cannot load scene '{gameSceneName}'. Enable it in the build scene list.", this);
-            return;
-        }
+        if (loadingScene || !CanLoadScene(gameSceneName) || !AscentSave.Clear()) return;
+        loadingScene = true;
+        SceneManager.LoadScene(gameSceneName);
+    }
 
-        UnityEngine.SceneManagement.SceneManager.LoadScene(gameSceneName);
+    public void ContinueGame()
+    {
+        if (loadingScene || savedRun == null || !CanLoadScene(continueSceneName)) return;
+        loadingScene = true;
+        AscentSave.BeginContinue(savedRun);
+        SceneManager.LoadScene(continueSceneName);
+    }
+
+    private bool CanLoadScene(string sceneName)
+    {
+        if (Application.CanStreamedLevelBeLoaded(sceneName)) return true;
+        Debug.LogError($"Cannot load scene '{sceneName}'. Enable it in the build scene list.", this);
+        return false;
     }
 
     public void QuitGame()
@@ -125,6 +144,8 @@ public sealed class TitleSceneUI : MonoBehaviour
         Application.Quit();
 #endif
     }
+
+    public void OpenSettings() => SettingManager.Open();
 
     [ContextMenu("Apply Appearance")]
     public void ApplyAppearance()
@@ -143,7 +164,7 @@ public sealed class TitleSceneUI : MonoBehaviour
         if (menuLayout != null) menuLayout.spacing = buttonSpacing;
         var size = new Vector2(Mathf.Max(1, buttonSize.x), Mathf.Max(1, buttonSize.y));
         startButton?.Apply(buttonFontSize, size);
-        continueButton?.Apply(buttonFontSize, size);
+        continueButton?.Apply(buttonFontSize, size, !Application.IsPlaying(gameObject) || savedRun != null);
         settingsButton?.Apply(buttonFontSize, size);
         quitButton?.Apply(buttonFontSize, size);
     }

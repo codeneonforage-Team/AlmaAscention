@@ -9,7 +9,7 @@ public sealed class TerminalBattleEntrance : MonoBehaviour
     private void Start() => player = FindAnyObjectByType<PlayerCharacterController>();
     private void Update()
     {
-        if (player == null || SceneFadeTransition.IsTransitioning) return;
+        if (player == null || SceneFadeTransition.IsTransitioning || SettingManager.IsOpen) return;
         Vector2 d = (Vector2)player.transform.position - entranceCenter;
         if (Mathf.Abs(d.x) <= entranceSize.x/2 && Mathf.Abs(d.y) <= entranceSize.y/2)
         {

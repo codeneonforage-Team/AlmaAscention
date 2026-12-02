@@ -19,13 +19,12 @@ public sealed class BattleScene : MonoBehaviour
     [SerializeField] private TMP_Text message;
     [SerializeField] private TMP_Text piles;
     [SerializeField] private UnityEngine.UI.Button endTurn;
-    private UnityEngine.UI.Button regainOneTurn;
-    private UnityEngine.UI.Button regainTwoTurns;
     [SerializeField] private UnityEngine.UI.Button skipBattle;
     [SerializeField] private CardHandUI cardUI;
     [SerializeField] private AscentRouteUI route;
     private AscentRun run;
-    private readonly System.Random random = new();
+    private AscentCheckpoint encounterEntrance;
+    private bool leaving;
     private GameObject encounterRoot;
     [SerializeField] private RectTransform battleHud;
     private readonly List<CardInstance> visibleCards = new();
@@ -34,37 +33,41 @@ public sealed class BattleScene : MonoBehaviour
     private void Start()
     {
         cardUI.Initialize(this);
-        endTurn.onClick.AddListener(() =>
-        {
-            if (Flow == null) return;
-            if (Flow.IsDefeatPending) Flow.ConfirmDefeat();
-            else Flow.TryEndPlayerTurn();
-        });
-        regainOneTurn = CreateRegainButton("RegainOneTurn", 95, 1);
-        regainTwoTurns = CreateRegainButton("RegainTwoTurns", 180, 2);
+        endTurn.onClick.AddListener(() => Flow?.TryEndPlayerTurn());
         skipBattle.gameObject.SetActive(Debug.isDebugBuild);
         skipBattle.onClick.AddListener(() => Flow?.SkipBattleForDevelopment());
-        run = new AscentRun(startingCards, random);
+        run = AscentSave.TakeContinue();
+        bool fresh = run == null && !AscentSave.TryLoad(out run);
+        if (fresh) run = new AscentRun(startingCards, new System.Random());
+        run.CheckpointChanged += SaveCheckpoint;
+        if (fresh) SaveCheckpoint();
         ShowBattle(false);
         route.Initialize(run, StartEncounter);
     }
 
-    private UnityEngine.UI.Button CreateRegainButton(string name, float yOffset, int turns)
+    internal bool CanSaveAndReturnToTitle => !leaving && run != null &&
+        (run.State == AscentState.Choosing || run.State == AscentState.InNode);
+
+    internal bool TrySaveBeforeLeaving()
     {
-        var button = Instantiate(endTurn, endTurn.transform.parent);
-        button.name = name;
-        var rect = (RectTransform)button.transform;
-        rect.anchoredPosition = ((RectTransform)endTurn.transform).anchoredPosition + Vector2.up * yOffset;
-        button.onClick.RemoveAllListeners();
-        button.onClick.AddListener(() => Flow?.TryRegain(turns));
-        var label = button.GetComponentInChildren<TMP_Text>();
-        label.fontSize = 24;
-        label.text = $"재회 · {turns}턴";
-        return button;
+        if (!CanSaveAndReturnToTitle) return false;
+        bool saved = AscentSave.TrySave(encounterEntrance ?? run.CaptureCheckpoint());
+        route.SaveFailed = !saved;
+        leaving = saved;
+        return saved;
     }
+
+    private void SaveCheckpoint()
+    {
+        if (leaving) return;
+        route.SaveFailed = !AscentSave.TrySave(run);
+    }
+
+    internal void CancelCardDrag() => cardUI.CancelDrag();
 
     private void StartEncounter(MonsterDataSO encounter)
     {
+        encounterEntrance = run.CaptureCheckpoint();
         encounterRoot = new GameObject("Encounter");
         encounterRoot.transform.SetParent(transform);
         var player = NewCombatant("PlayerStatus", 0);
@@ -73,17 +76,17 @@ public sealed class BattleScene : MonoBehaviour
         enemyPortrait.sprite = monster.PortraitOrSprite != null ? monster.PortraitOrSprite : enemyArt;
         enemyPortrait.enabled = enemyPortrait.sprite != null;
         Enemy = NewCombatant(monster.MonsterName, 1);
-        Enemy.InitializeFromMonsterData(monster, random);
+        var encounterRandom = new System.Random(run.EncounterSeed);
+        Enemy.InitializeFromMonsterData(monster, encounterRandom);
         var executor = encounterRoot.AddComponent<CardExecutor>();
         Flow = encounterRoot.AddComponent<BattleFlow>();
         Flow.Setup(player, run.Deck, new List<(MonsterDataSO, StatusController)> { (monster, Enemy) },
-            executor, random.Next(), 5, run.Relics, run.Potions,
-            () => run.RemainingChapterRegains, run.SpendChapterRegain);
+            executor, encounterRandom.Next(), 5, run.Relics, run.Potions);
         Flow.OnLogMessage += OnLog;
         Flow.OnBattleEnded += FinishEncounter;
         ShowBattle(true);
         Flow.StartBattle();
-        Refresh();
+        if (Flow != null) Refresh();
     }
 
     private StatusController NewCombatant(string objectName, int team)
@@ -96,6 +99,8 @@ public sealed class BattleScene : MonoBehaviour
 
     private void FinishEncounter(bool won)
     {
+        if (leaving) return;
+        encounterEntrance = null;
         string outcome = won ? $"{monster.MonsterName} 격파 · 골드 +{run.Current.VictoryGold}" : "전투에서 패배했습니다.";
         run.FinishBattle(won, Flow.Player.CurrentHP, Flow.Player.MaxHP);
         Flow.OnBattleEnded -= FinishEncounter;
@@ -116,7 +121,15 @@ public sealed class BattleScene : MonoBehaviour
     }
     private void OnLog(string value) => log=value;
     private void Update() { if(Flow!=null) Refresh(); }
-    private void OnDestroy() { if(Flow!=null) Flow.OnLogMessage-=OnLog; }
+    private void OnDestroy()
+    {
+        if (run != null) run.CheckpointChanged -= SaveCheckpoint;
+        if (Flow != null)
+        {
+            Flow.OnLogMessage -= OnLog;
+            Flow.OnBattleEnded -= FinishEncounter;
+        }
+    }
 
     public bool PlayCard(int index)
     {
@@ -146,17 +159,11 @@ public sealed class BattleScene : MonoBehaviour
         enemyInfo.text=$"{monster.MonsterName}" +
             (string.IsNullOrEmpty(phase) || phase == monster.MonsterName ? "" : $" · {phase}") +
             $"\nHP {Enemy.CurrentHP} / {Enemy.MaxHP}     방어 {Enemy.Block}\n다음 행동 · {intent}";
-        message.text=log;
+        message.text = route.SaveFailed ? AscentRouteUI.SaveFailureMessage : log;
         piles.text=$"뽑을 카드 {Flow.DeckManager.DrawPile.Count}     버린 카드 {Flow.DeckManager.DiscardPile.Count}     소멸 {Flow.DeckManager.ExhaustPile.Count}";
         visibleCards.Clear();visibleCards.AddRange(Flow.DeckManager.HandCards);
         var ctx=new CombatContext {Caster=Flow.Player,PrimaryTarget=Enemy,AllEnemies=new[]{Enemy},DeckOps=Flow.DeckManager};
         cardUI.Refresh(ctx);
-        endTurn.GetComponentInChildren<TMP_Text>().text = Flow.IsDefeatPending ? "패배 확정" : "턴 종료";
-        endTurn.interactable=(Flow.CanEndTurn && !cardUI.IsDragging) || Flow.IsDefeatPending;
-        regainOneTurn.interactable=Flow.CanRegain(1) && !cardUI.IsDragging;
-        regainTwoTurns.interactable=Flow.CanRegain(2) && !cardUI.IsDragging;
-        regainOneTurn.GetComponentInChildren<TMP_Text>().text =
-            $"재회 현재 턴 · 전투{Flow.RemainingBattleRegains} 장{Flow.RemainingChapterRegains}";
-        regainTwoTurns.GetComponentInChildren<TMP_Text>().text = "재회 이전 턴";
+        endTurn.interactable = Flow.CanEndTurn && !cardUI.IsDragging;
     }
 }

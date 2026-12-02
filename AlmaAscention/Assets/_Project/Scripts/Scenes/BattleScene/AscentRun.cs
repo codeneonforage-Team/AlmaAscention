@@ -32,7 +32,6 @@ public sealed class AscentRun
     public const int StageCount = 5;
     public const int StepsPerStage = 10;
     public const int CardPrice = 15;
-    public const int RegainsPerChapter = 3;
     public const int RerollsPerBattle = 2;
     private readonly Random random;
     private readonly RouteNode[] choices = new RouteNode[3];
@@ -49,23 +48,22 @@ public sealed class AscentRun
     public RestSiteManager RestSite { get; } = new();
     public IReadOnlyList<RouteNode> Choices { get; }
     public RouteNode Current { get; private set; }
+    public int EncounterSeed { get; private set; }
     public AscentState State { get; private set; }
-    public int RemainingChapterRegains { get; private set; } = RegainsPerChapter;
     public int RemainingRewardRerolls { get; private set; }
     public bool RewardPending { get; private set; }
+    public event Action CheckpointChanged;
     private readonly List<CardDataSO> rewardCards = new();
     public IReadOnlyList<CardDataSO> RewardCards => rewardCards;
 
-    public void SpendChapterRegain()
-    {
-        if (RemainingChapterRegains <= 0) throw new InvalidOperationException("재회 사용 횟수가 없습니다.");
-        RemainingChapterRegains--;
-    }
-
-    public AscentRun(IEnumerable<CardDataSO> startingCards, Random random)
+    private AscentRun(Random random)
     {
         this.random = random;
         Choices = Array.AsReadOnly(choices);
+    }
+
+    public AscentRun(IEnumerable<CardDataSO> startingCards, Random random) : this(random)
+    {
         if (startingCards != null)
         {
             foreach (var card in startingCards)
@@ -77,6 +75,34 @@ public sealed class AscentRun
                 if (card != null) Deck.CreateAndAddCardOrNull(card);
         }
         RollChoices();
+    }
+
+    public AscentCheckpoint CaptureCheckpoint() => new AscentCheckpoint(this);
+
+    public static bool TryRestore(AscentCheckpoint checkpoint, Random random, out AscentRun run)
+    {
+        run = null;
+        if (checkpoint == null || !checkpoint.IsValid()) return false;
+        var restored = new AscentRun(random)
+        {
+            Stage = checkpoint.stage,
+            Step = checkpoint.step,
+            HP = checkpoint.hp,
+            MaxHP = checkpoint.maxHP,
+            Gold = checkpoint.gold,
+            EncounterSeed = checkpoint.encounterSeed,
+            RemainingRewardRerolls = checkpoint.rewardRerolls,
+            State = checkpoint.selectedChoice < 0 ? AscentState.Choosing : AscentState.InNode
+        };
+        for (int i = 0; i < restored.choices.Length; i++)
+            restored.choices[i] = checkpoint.choices[i].ToNode();
+
+        if (restored.State == AscentState.InNode)
+            restored.Current = restored.choices[checkpoint.selectedChoice];
+        if (!checkpoint.TryRestoreContents(restored, restored.rewardCards)) return false;
+        restored.RewardPending = restored.rewardCards.Count > 0;
+        run = restored;
+        return true;
     }
 
     private void RollChoices()
@@ -112,22 +138,31 @@ public sealed class AscentRun
             RestSite.EnterRestSite(MaxHP, Current.RestHealing, Current.RestGold);
         else if (Current.Type == RouteNodeType.Shop)
             Shop.OpenShop(Relics, cardOfferCount: 2, baseCardPrice: CardPrice);
+        else
+            EncounterSeed = random.Next();
 
+        CheckpointChanged?.Invoke();
         return true;
     }
 
     public void FinishBattle(bool won, int hp, int maxHP)
     {
-        if (State != AscentState.InNode ||
+        if (State != AscentState.InNode || RewardPending ||
             (Current.Type != RouteNodeType.Battle && Current.Type != RouteNodeType.Boss)) return;
         MaxHP = Math.Max(1, maxHP);
         HP = Math.Clamp(hp, 0, MaxHP);
-        if (!won || HP == 0) { State = AscentState.Defeated; return; }
+        if (!won || HP == 0)
+        {
+            State = AscentState.Defeated;
+            CheckpointChanged?.Invoke();
+            return;
+        }
         Gold += Current.VictoryGold;
         if (DataManager.Instance != null)
             rewardCards.AddRange(DataManager.Instance.GetRandomCards(2, rareWeightMultiplier: GetRareCardWeightMultiplier()));
         RewardPending = rewardCards.Count > 0;
-        if (!RewardPending) Advance();
+        if (RewardPending) CheckpointChanged?.Invoke();
+        else Advance();
     }
 
     public bool TryRerollReward()
@@ -143,6 +178,7 @@ public sealed class AscentRun
         rewardCards.Clear();
         rewardCards.AddRange(next);
         RemainingRewardRerolls--;
+        CheckpointChanged?.Invoke();
         return true;
     }
 
@@ -204,6 +240,7 @@ public sealed class AscentRun
         int gold = Gold;
         if (!Shop.TryBuyCard(offerIndex, Deck, ref gold, out purchasedCard)) return false;
         Gold = gold;
+        CheckpointChanged?.Invoke();
         return true;
     }
 
@@ -218,12 +255,17 @@ public sealed class AscentRun
     {
         if (Step == StepsPerStage)
         {
-            if (Stage == StageCount) { State = AscentState.Cleared; return; }
+            if (Stage == StageCount)
+            {
+                State = AscentState.Cleared;
+                CheckpointChanged?.Invoke();
+                return;
+            }
             Stage++;
             Step = 1;
-            RemainingChapterRegains = RegainsPerChapter;
         }
         else Step++;
         RollChoices();
+        CheckpointChanged?.Invoke();
     }
 }

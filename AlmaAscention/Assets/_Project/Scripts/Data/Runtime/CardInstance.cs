@@ -103,6 +103,12 @@ namespace CNF.Data
             _enchantmentId = enchantmentId ?? EnchantmentKeys.None;
         }
 
+        internal static CardInstance RestorePermanentCard(CardDataSO data, string instanceGuid,
+            bool upgraded, string enchantmentId)
+        {
+            return new CardInstance(data, upgraded, enchantmentId) { _instanceGuid = instanceGuid };
+        }
+
         public string DisplayName
         {
             get

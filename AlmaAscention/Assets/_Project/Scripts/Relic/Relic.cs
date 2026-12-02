@@ -110,6 +110,14 @@ namespace AlmaAscention.Relic
             OriginalRelicData = relicData;
         }
 
+        internal void RestoreRunState(bool expired, long elapsedTurns, int cooldownTurns, int cooldownBattles)
+        {
+            IsExpired = expired;
+            ElapsedPlayerTurns = elapsedTurns;
+            RemainingCooldownTurns = cooldownTurns;
+            RemainingCooldownBattles = cooldownBattles;
+        }
+
         // 유물 ID·이름 대신 데이터의 조건과 효과 규격을 읽는다.
         // 기존 AbilitySystem에 없는 집계 피해·복합 상태·턴 한정 상태만 여기서 조합한다.
         // CustomParams: TurnInterval=누적 턴 주기, FirstTurnOnly=true/false, CooldownTurns=발동 후 대기 턴.
