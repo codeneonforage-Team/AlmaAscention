@@ -103,6 +103,8 @@ GameObject:
   - component: {fileID: 4946827710577505234}
   - component: {fileID: 7523193426508699056}
   - component: {fileID: 4825487446273968140}
+  - component: {fileID: 731020000000000001}
+  - component: {fileID: 731020000000000002}
   m_Layer: 0
   m_Name: PlayerCharacter
   m_TagString: Untagged
@@ -140,6 +142,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PlayerCharacterController
   moveSpeed: 3
   visual: {fileID: 3275259232160999840}
+  inputActions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
 --- !u!114 &4825487446273968140
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -166,3 +169,36 @@ MonoBehaviour:
   framesPerSecond: 12
   referenceMoveSpeed: 3
   spriteFacesRight: 0
+--- !u!114 &731020000000000001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3450919893811410541}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 114934de825713842b391b1f36c9e8e5, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::CNF.AbilitySystem.StatusController
+  TeamID: 0
+  _currentHP: 80
+  _maxHP: 80
+  _currentMana: 3
+  _maxMana: 3
+  _block: 0
+  ShockExplosionThreshold: 4
+  ShockExplosionDamage: 10
+--- !u!114 &731020000000000002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3450919893811410541}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3f27ac68338c4e3697db568df69a175f, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerCharacter
+  spriteRenderer: {fileID: 238360866476469590}

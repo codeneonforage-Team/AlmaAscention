@@ -1,27 +1,52 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-/// <summary>WASD movement within the terminal plaza and entrance walkway.</summary>
+/// <summary>Action-based movement within the terminal plaza and entrance walkway.</summary>
 public sealed class PlayerCharacterController : MonoBehaviour
 {
     [SerializeField, Min(0)] private float moveSpeed = 3f;
     [SerializeField] private Transform visual;
+    [SerializeField] private InputActionAsset inputActions;
     private PlayerCharacterAnimation spriteAnimation;
+    private InputAction moveAction;
 
     private void Awake()
     {
         spriteAnimation = GetComponent<PlayerCharacterAnimation>();
+        if (inputActions == null)
+        {
+            Debug.LogError("PlayerCharacterController requires an input actions asset.", this);
+            return;
+        }
+        // Own the action lifecycle without enabling/disabling the shared project or UI actions.
+        moveAction = inputActions.FindAction(KeyBindingPreferences.MoveAction, throwIfNotFound: true).Clone();
+    }
+
+    private void OnEnable()
+    {
+        KeyBindingPreferences.Changed += ApplyKeyBindings;
+        ApplyKeyBindings();
+        moveAction?.Enable();
+    }
+
+    private void OnDisable()
+    {
+        KeyBindingPreferences.Changed -= ApplyKeyBindings;
+        moveAction?.Disable();
+        if (spriteAnimation != null) spriteAnimation.SetMovement(Vector2.zero, 0);
+    }
+
+    private void OnDestroy() => moveAction?.Dispose();
+
+    private void ApplyKeyBindings()
+    {
+        if (moveAction != null) KeyBindingPreferences.Apply(moveAction);
     }
 
     private void Update()
     {
-        var keyboard = Keyboard.current;
-        Vector2 input = Vector2.zero;
-        if (keyboard != null && Application.isFocused)
-        {
-            input.x = (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0);
-            input.y = (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0);
-        }
+        Vector2 input = Application.isFocused && moveAction != null
+            ? moveAction.ReadValue<Vector2>() : Vector2.zero;
         Move(input, Time.deltaTime);
     }
 

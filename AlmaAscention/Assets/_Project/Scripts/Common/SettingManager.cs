@@ -15,6 +15,7 @@ public sealed class SettingManager : MonoBehaviour
     private GameObject temporaryEventSystem;
     private GameObject previousSelection;
     private float previousTimeScale;
+    private InputAction menuAction;
     public static bool IsOpen => instance != null && instance.window != null && instance.window.gameObject.activeSelf;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -27,18 +28,39 @@ public sealed class SettingManager : MonoBehaviour
 
     public static void Open() => instance?.OpenWindow();
 
-    private void OnEnable() => SceneManager.activeSceneChanged += HandleSceneChanged;
+    private void OnEnable()
+    {
+        SceneManager.activeSceneChanged += HandleSceneChanged;
+        KeyBindingPreferences.Changed += ApplyKeyBindings;
+    }
+
+    private void Start()
+    {
+        menuAction = InputSystem.actions?.FindAction(KeyBindingPreferences.MenuAction)?.Clone();
+        ApplyKeyBindings();
+        menuAction?.Enable();
+    }
+
+    private void ApplyKeyBindings()
+    {
+        if (menuAction != null) KeyBindingPreferences.Apply(menuAction);
+    }
+
     private void OnDisable()
     {
         SceneManager.activeSceneChanged -= HandleSceneChanged;
+        KeyBindingPreferences.Changed -= ApplyKeyBindings;
+        menuAction?.Disable();
         CloseWindow();
     }
+
+    private void OnDestroy() => menuAction?.Dispose();
 
     private void HandleSceneChanged(Scene previous, Scene current) => CloseWindow();
 
     private void Update()
     {
-        if (Keyboard.current == null || !Keyboard.current.escapeKey.wasPressedThisFrame) return;
+        if (KeySettingsPage.SuppressMenuShortcut || menuAction?.WasPressedThisFrame() != true) return;
         if (IsOpen)
         {
             CloseWindow();

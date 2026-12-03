@@ -7,6 +7,8 @@ using AlmaAscention.Combat;
 
 public sealed class BattleScene : MonoBehaviour
 {
+    [SerializeField] private PlayerCharacter playerPrefab;
+    [SerializeField] private UnityEngine.UI.Image playerPortrait;
     [SerializeField] private Sprite enemyArt;
     [SerializeField] private UnityEngine.UI.Image enemyPortrait;
     [SerializeField] private CardDataSO[] startingCards;
@@ -70,8 +72,11 @@ public sealed class BattleScene : MonoBehaviour
         encounterEntrance = run.CaptureCheckpoint();
         encounterRoot = new GameObject("Encounter");
         encounterRoot.transform.SetParent(transform);
-        var player = NewCombatant("PlayerStatus", 0);
-        player.InitializeStats(run.HP, run.MaxHP, 3);
+        var player = Instantiate(playerPrefab, encounterRoot.transform);
+        player.name = "PlayerCharacter";
+        player.PrepareForBattle(run.HP, run.MaxHP);
+        playerPortrait.sprite = player.Portrait;
+        playerPortrait.enabled = playerPortrait.sprite != null;
         monster = encounter;
         enemyPortrait.sprite = monster.PortraitOrSprite != null ? monster.PortraitOrSprite : enemyArt;
         enemyPortrait.enabled = enemyPortrait.sprite != null;
@@ -80,7 +85,7 @@ public sealed class BattleScene : MonoBehaviour
         Enemy.InitializeFromMonsterData(monster, encounterRandom);
         var executor = encounterRoot.AddComponent<CardExecutor>();
         Flow = encounterRoot.AddComponent<BattleFlow>();
-        Flow.Setup(player, run.Deck, new List<(MonsterDataSO, StatusController)> { (monster, Enemy) },
+        Flow.Setup(player.Status, run.Deck, new List<(MonsterDataSO, StatusController)> { (monster, Enemy) },
             executor, encounterRandom.Next(), 5, run.Relics, run.Potions);
         Flow.OnLogMessage += OnLog;
         Flow.OnBattleEnded += FinishEncounter;
