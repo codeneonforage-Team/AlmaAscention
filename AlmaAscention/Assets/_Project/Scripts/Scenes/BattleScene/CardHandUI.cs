@@ -97,7 +97,8 @@ public sealed class CardHandUI : MonoBehaviour
     { for (int i = 0; i < cards.Count; i++) if (cards[i] == card) return true; return false; }
 
     public bool CanUse(CardInstance card) => battle != null && battle.Flow != null
-        && !SceneFadeTransition.IsTransitioning && battle.Flow.State == EBattleState.PlayerTurn
+        && !SceneFadeTransition.IsTransitioning && !StageTransitionPlayer.IsPlaying
+        && battle.Flow.State == EBattleState.PlayerTurn
         && !battle.Flow.CardExecutor.IsBusy && Contains(battle.Flow.DeckManager.HandCards, card)
         && battle.Flow.CardExecutor.CanPlayCard(card, new CombatContext { Caster = battle.Flow.Player, PrimaryTarget = battle.Enemy }, out _);
 

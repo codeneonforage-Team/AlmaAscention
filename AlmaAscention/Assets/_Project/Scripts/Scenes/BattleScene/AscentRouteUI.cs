@@ -33,8 +33,49 @@ public sealed class AscentRouteUI : MonoBehaviour
         run = ascent;
         onBattleSelected = startBattle;
         if (run.RewardPending) ShowReward();
-        else if (run.State == AscentState.InNode) ShowCurrentNode(RouteEncounter.Resolve(run.Current, run.Stage));
+        else if (run.State == AscentState.InNode) ShowCurrentNode(RouteEncounter.Resolve(run.Current, run.Stage), playTransition: false);
         else ShowProgress();
+    }
+
+    /// <summary>
+    /// 1번(층 이동: 옆면 계단) / 7번(다음 장 이동: 정면 계단) 연출을 조건에 맞게 재생한 뒤 다음 경로 화면을 표시합니다.
+    /// </summary>
+    public void ShowProgressAfterAdvance(int previousStage, int previousStep, string outcome = "")
+    {
+        if (run.State == AscentState.Cleared || run.State == AscentState.Defeated)
+        {
+            ShowProgress(outcome);
+            return;
+        }
+
+        if (run.Stage > previousStage)
+        {
+            StageTransitionPlayer.Play(
+                ETransitionEffectType.NextChapter,
+                onMidpoint: () => ShowProgress(outcome));
+        }
+        else if (run.Step > previousStep)
+        {
+            StageTransitionPlayer.Play(
+                ETransitionEffectType.FloorAscend,
+                onMidpoint: () => ShowProgress(outcome));
+        }
+        else
+        {
+            ShowProgress(outcome);
+        }
+    }
+
+    /// <summary>
+    /// 3번(이벤트 시작: ? 와 ! 충돌) 연출을 재생한 뒤 이벤트 화면 콜백을 실행합니다.
+    /// </summary>
+    public void PlayEventEntrance(Action onShowEvent)
+    {
+        TMP_FontAsset uiFont = heading != null ? heading.font : null;
+        StageTransitionPlayer.Play(
+            ETransitionEffectType.EventStart,
+            onMidpoint: onShowEvent,
+            fontOverride: uiFont);
     }
 
     public void ShowProgress(string outcome = "")
@@ -66,8 +107,10 @@ public sealed class AscentRouteUI : MonoBehaviour
             CardDataSO card = run.RewardCards[i];
             ActionButton(i, $"획득 · {card.CardName}\n{card.GetFormattedBaseDescription()}", () =>
             {
+                int prevStage = run.Stage;
+                int prevStep = run.Step;
                 if (run.TryTakeReward(index, out var taken))
-                    ShowProgress($"[{taken.DisplayName}] 카드를 덱에 추가했습니다.");
+                    ShowProgressAfterAdvance(prevStage, prevStep, $"[{taken.DisplayName}] 카드를 덱에 추가했습니다.");
             });
         }
         ActionButton(2, $"재첨 / 건너뛰기\n재첨 {run.RemainingRewardRerolls}회 남음", ShowRewardOptions);
@@ -82,7 +125,9 @@ public sealed class AscentRouteUI : MonoBehaviour
         }, run.RemainingRewardRerolls > 0);
         ActionButton(1, "카드 없이 진행", () =>
         {
-            if (run.SkipReward()) ShowProgress("카드 보상을 건너뛰었습니다.");
+            int prevStage = run.Stage;
+            int prevStep = run.Step;
+            if (run.SkipReward()) ShowProgressAfterAdvance(prevStage, prevStep, "카드 보상을 건너뛰었습니다.");
         });
         ActionButton(2, "카드 선택으로 돌아가기", () => ShowReward());
     }
@@ -104,24 +149,27 @@ public sealed class AscentRouteUI : MonoBehaviour
 
     private void Choose(int index, MonsterDataSO monster)
     {
+        if (StageTransitionPlayer.IsPlaying) return;
         var type = run.Choices[index].Type;
         if ((type == RouteNodeType.Battle || type == RouteNodeType.Boss) && monster == null) return;
         if (!run.TryChoose(index)) return;
-        ShowCurrentNode(monster);
+        ShowCurrentNode(monster, playTransition: true);
     }
 
-    private void ShowCurrentNode(MonsterDataSO monster)
+    private void ShowCurrentNode(MonsterDataSO monster, bool playTransition = true)
     {
         switch (run.Current.Type)
         {
             case RouteNodeType.Rest:
-                ShowRestSite();
+                if (playTransition)
+                    StageTransitionPlayer.Play(ETransitionEffectType.RestStart, onMidpoint: ShowRestSite);
+                else
+                    ShowRestSite();
                 break;
             case RouteNodeType.Shop:
                 ShowShop();
                 break;
             default:
-                gameObject.SetActive(false);
                 onBattleSelected(monster);
                 break;
         }
@@ -134,10 +182,12 @@ public sealed class AscentRouteUI : MonoBehaviour
                           (run.RestSite.PlannedBonusGold > 0 ? $" · 골드 +{run.RestSite.PlannedBonusGold}" : "");
         ActionButton(0, healText, () =>
         {
+            int prevStage = run.Stage;
+            int prevStep = run.Step;
             int before = run.HP;
             int gold = run.RestSite.PlannedBonusGold;
             run.Rest();
-            ShowProgress($"휴식 완료 · 체력 +{run.HP - before}" + (gold > 0 ? $" · 골드 +{gold}" : ""));
+            ShowProgressAfterAdvance(prevStage, prevStep, $"휴식 완료 · 체력 +{run.HP - before}" + (gold > 0 ? $" · 골드 +{gold}" : ""));
         });
 
         bool canSmith = run.RestSite.CanSmith(run.Deck);
@@ -156,8 +206,10 @@ public sealed class AscentRouteUI : MonoBehaviour
             string upgDesc = candidate.Data != null ? candidate.Data.GetFormattedBaseDescription(isUpgraded: true) : "";
             ActionButton(i, $"강화 · {candidate.DisplayName} -> {candidate.DisplayName}+\n{upgDesc}", () =>
             {
+                int prevStage = run.Stage;
+                int prevStep = run.Step;
                 if (run.TrySmithAtRestSite(candidate.InstanceGUID, out var upgraded))
-                    ShowProgress($"단련 완료 · [{upgraded.DisplayName}] 강화!");
+                    ShowProgressAfterAdvance(prevStage, prevStep, $"단련 완료 · [{upgraded.DisplayName}] 강화!");
             });
         }
 
@@ -194,8 +246,10 @@ public sealed class AscentRouteUI : MonoBehaviour
 
         ActionButton(2, "상점 나가기", () =>
         {
+            int prevStage = run.Stage;
+            int prevStep = run.Step;
             if (run.ExitShop())
-                ShowProgress();
+                ShowProgressAfterAdvance(prevStage, prevStep);
         });
     }
 

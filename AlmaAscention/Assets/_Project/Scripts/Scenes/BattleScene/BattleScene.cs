@@ -69,6 +69,22 @@ public sealed class BattleScene : MonoBehaviour
 
     private void StartEncounter(MonsterDataSO encounter)
     {
+        bool isBoss = run.Current.Type == RouteNodeType.Boss;
+        ETransitionEffectType effectType = isBoss
+            ? ETransitionEffectType.BossBattleStart
+            : ETransitionEffectType.BattleStart;
+
+        StageTransitionPlayer.Play(
+            effectType,
+            onMidpoint: () => BeginEncounterImmediate(encounter),
+            zoomTarget: battleHud);
+    }
+
+    private void BeginEncounterImmediate(MonsterDataSO encounter)
+    {
+        if (leaving || encounter == null) return;
+
+        route.gameObject.SetActive(false);
         encounterEntrance = run.CaptureCheckpoint();
         encounterRoot = new GameObject("Encounter");
         encounterRoot.transform.SetParent(transform);
@@ -106,17 +122,40 @@ public sealed class BattleScene : MonoBehaviour
     {
         if (leaving) return;
         encounterEntrance = null;
+        int prevStage = run.Stage;
+        int prevStep = run.Step;
         string outcome = won ? $"{monster.MonsterName} 격파 · 골드 +{run.Current.VictoryGold}" : "전투에서 패배했습니다.";
         run.FinishBattle(won, Flow.Player.CurrentHP, Flow.Player.MaxHP);
-        Flow.OnBattleEnded -= FinishEncounter;
-        Flow.OnLogMessage -= OnLog;
+
+        var finishedFlow = Flow;
+        var finishedRoot = encounterRoot;
+        finishedFlow.OnBattleEnded -= FinishEncounter;
+        finishedFlow.OnLogMessage -= OnLog;
         Flow = null;
         Enemy = null;
-        Destroy(encounterRoot);
+        encounterRoot = null;
         monster = null;
-        ShowBattle(false);
-        if (run.RewardPending) route.ShowReward(outcome);
-        else route.ShowProgress(outcome);
+        cardUI.CancelDrag();
+
+        bool needsAdvanceTransition = !run.RewardPending &&
+            run.State != AscentState.Cleared && run.State != AscentState.Defeated &&
+            (run.Stage > prevStage || run.Step > prevStep);
+
+        StageTransitionPlayer.Play(
+            ETransitionEffectType.BattleEnd,
+            onMidpoint: () =>
+            {
+                if (finishedRoot != null) Destroy(finishedRoot);
+                ShowBattle(false);
+                if (leaving) return;
+                if (run.RewardPending) route.ShowReward(outcome);
+                else if (!needsAdvanceTransition) route.ShowProgress(outcome);
+            },
+            onComplete: () =>
+            {
+                if (!leaving && needsAdvanceTransition)
+                    route.ShowProgressAfterAdvance(prevStage, prevStep, outcome);
+            });
     }
 
     private void ShowBattle(bool visible)
@@ -169,6 +208,6 @@ public sealed class BattleScene : MonoBehaviour
         visibleCards.Clear();visibleCards.AddRange(Flow.DeckManager.HandCards);
         var ctx=new CombatContext {Caster=Flow.Player,PrimaryTarget=Enemy,AllEnemies=new[]{Enemy},DeckOps=Flow.DeckManager};
         cardUI.Refresh(ctx);
-        endTurn.interactable = Flow.CanEndTurn && !cardUI.IsDragging;
+        endTurn.interactable = Flow.CanEndTurn && !cardUI.IsDragging && !StageTransitionPlayer.IsPlaying;
     }
 }
