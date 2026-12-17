@@ -29,6 +29,10 @@ public sealed class BattleScene : MonoBehaviour
     private bool leaving;
     private GameObject encounterRoot;
     [SerializeField] private RectTransform battleHud;
+    [SerializeField] private bool useSideViewWorldStage = true;
+    [SerializeField] private BattleStagePresenter stagePresenter;
+    [SerializeField] private BattleCameraRig cameraRig;
+    private UnityEngine.UI.Image uiBackgroundImage;
     private readonly List<CardInstance> visibleCards = new();
     private string log = "손패의 카드를 위쪽 전투 영역으로 드래그해 사용하세요.";
 
@@ -43,8 +47,31 @@ public sealed class BattleScene : MonoBehaviour
         if (fresh) run = new AscentRun(startingCards, new System.Random());
         run.CheckpointChanged += SaveCheckpoint;
         if (fresh) SaveCheckpoint();
+        EnsureBattlePresentation();
         ShowBattle(false);
         route.Initialize(run, StartEncounter);
+    }
+
+    private void EnsureBattlePresentation()
+    {
+        if (uiBackgroundImage == null && battleHud != null && battleHud.transform.parent != null)
+        {
+            var bgTransform = battleHud.transform.parent.Find("Background");
+            if (bgTransform != null)
+                uiBackgroundImage = bgTransform.GetComponent<UnityEngine.UI.Image>();
+        }
+
+        if (!useSideViewWorldStage) return;
+
+        if (stagePresenter == null)
+            stagePresenter = FindAnyObjectByType<BattleStagePresenter>();
+        if (stagePresenter == null)
+            stagePresenter = new GameObject("BattleStagePresenter").AddComponent<BattleStagePresenter>();
+
+        if (cameraRig == null)
+            cameraRig = FindAnyObjectByType<BattleCameraRig>();
+        if (cameraRig == null)
+            cameraRig = new GameObject("BattleCameraRig").AddComponent<BattleCameraRig>();
     }
 
     internal bool CanSaveAndReturnToTitle => !leaving && run != null &&
@@ -105,6 +132,26 @@ public sealed class BattleScene : MonoBehaviour
             executor, encounterRandom.Next(), 5, run.Relics, run.Potions);
         Flow.OnLogMessage += OnLog;
         Flow.OnBattleEnded += FinishEncounter;
+        Flow.OnStateChanged += HandleBattleStateChanged;
+        executor.OnBeforeCardPlayed += HandleBeforeCardPlayed;
+        CombatEvents.OnDamageTaken -= HandleDamageTaken;
+        CombatEvents.OnDamageTaken += HandleDamageTaken;
+
+        if (useSideViewWorldStage)
+        {
+            EnsureBattlePresentation();
+            bool isBoss = run.Current.Type == RouteNodeType.Boss;
+            Sprite enemySprite = monster.PortraitOrSprite != null ? monster.PortraitOrSprite : enemyArt;
+            stagePresenter.ShowEncounterStage(
+                player.Portrait,
+                enemySprite,
+                isBoss,
+                uiBackgroundImage,
+                playerPortrait,
+                enemyPortrait);
+            cameraRig.BindStage(stagePresenter, isBoss, header != null ? header.font : null);
+        }
+
         ShowBattle(true);
         Flow.StartBattle();
         if (Flow != null) Refresh();
@@ -131,6 +178,10 @@ public sealed class BattleScene : MonoBehaviour
         var finishedRoot = encounterRoot;
         finishedFlow.OnBattleEnded -= FinishEncounter;
         finishedFlow.OnLogMessage -= OnLog;
+        finishedFlow.OnStateChanged -= HandleBattleStateChanged;
+        if (finishedFlow.CardExecutor != null)
+            finishedFlow.CardExecutor.OnBeforeCardPlayed -= HandleBeforeCardPlayed;
+        CombatEvents.OnDamageTaken -= HandleDamageTaken;
         Flow = null;
         Enemy = null;
         encounterRoot = null;
@@ -146,6 +197,8 @@ public sealed class BattleScene : MonoBehaviour
             onMidpoint: () =>
             {
                 if (finishedRoot != null) Destroy(finishedRoot);
+                stagePresenter?.HideEncounterStage();
+                cameraRig?.EndEncounter();
                 ShowBattle(false);
                 if (leaving) return;
                 if (run.RewardPending) route.ShowReward(outcome);
@@ -163,15 +216,51 @@ public sealed class BattleScene : MonoBehaviour
         battleHud.gameObject.SetActive(visible);
         cardUI.gameObject.SetActive(visible);
     }
+    private void HandleBattleStateChanged(EBattleState state)
+    {
+        if (cameraRig == null) return;
+        if (state == EBattleState.EnemyTurn)
+            cameraRig.PlayEnemyTurnFocus();
+        else if (state == EBattleState.PlayerTurn)
+            cameraRig.ReturnToSideView();
+    }
+
+    private void HandleBeforeCardPlayed(CardInstance card, CombatContext ctx)
+    {
+        stagePresenter?.PlayPlayerActionLunge();
+        bool isAttack = card?.Data != null && card.Data.CardType == ECardType.Attack;
+        cameraRig?.PlayPlayerCardCinematic(isAttack);
+    }
+
+    private void HandleDamageTaken(StatusController target, StatusController attacker, int blocked, int lostHp)
+    {
+        if (target == null || Flow == null) return;
+
+        if (target == Enemy)
+        {
+            stagePresenter?.PlayMonsterHitRecoil();
+        }
+        else if (target == Flow.Player)
+        {
+            if (attacker != null && attacker != Flow.Player)
+                stagePresenter?.PlayMonsterActionLunge();
+            stagePresenter?.PlayPlayerHitRecoil();
+        }
+    }
+
     private void OnLog(string value) => log=value;
     private void Update() { if(Flow!=null) Refresh(); }
     private void OnDestroy()
     {
+        CombatEvents.OnDamageTaken -= HandleDamageTaken;
         if (run != null) run.CheckpointChanged -= SaveCheckpoint;
         if (Flow != null)
         {
             Flow.OnLogMessage -= OnLog;
             Flow.OnBattleEnded -= FinishEncounter;
+            Flow.OnStateChanged -= HandleBattleStateChanged;
+            if (Flow.CardExecutor != null)
+                Flow.CardExecutor.OnBeforeCardPlayed -= HandleBeforeCardPlayed;
         }
     }
 
