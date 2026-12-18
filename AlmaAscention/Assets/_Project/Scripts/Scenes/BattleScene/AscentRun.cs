@@ -12,13 +12,11 @@ public enum AscentState { Choosing, InNode, Cleared, Defeated }
 
 public readonly struct RouteNode
 {
-    public readonly int Id;
     public readonly RouteNodeType Type;
     public readonly int Variant;
 
-    public RouteNode(RouteNodeType type, int variant, int id = -1)
+    public RouteNode(RouteNodeType type, int variant)
     {
-        Id = id;
         Type = type;
         Variant = variant;
     }
@@ -28,22 +26,6 @@ public readonly struct RouteNode
     public int VictoryGold => Type == RouteNodeType.Boss ? 25 : 12 + 2 * Variant;
 }
 
-public readonly struct RouteMapNode
-{
-    public readonly RouteNode Encounter;
-    public readonly int Step;
-    public readonly int Lane;
-    public readonly int[] NextIds;
-
-    public RouteMapNode(RouteNode encounter, int step, int lane, int[] nextIds)
-    {
-        Encounter = encounter;
-        Step = step;
-        Lane = lane;
-        NextIds = nextIds;
-    }
-}
-
 // One climb owns the permanent deck and HP. BattleFlow gets a fresh combat deck per battle.
 public sealed class AscentRun
 {
@@ -51,10 +33,8 @@ public sealed class AscentRun
     public const int StepsPerStage = 10;
     public const int CardPrice = 15;
     public const int RerollsPerBattle = 2;
-    public const int DefaultMinNodesPerStep = 2;
-    public const int DefaultMaxNodesPerStep = 3;
     private readonly Random random;
-    private readonly RouteMapState routeMap;
+    private readonly RouteNode[] choices = new RouteNode[3];
 
     public int Stage { get; private set; } = 1;
     public int Step { get; private set; } = 1;
@@ -66,13 +46,7 @@ public sealed class AscentRun
     public PotionManager Potions { get; } = new();
     public ShopManager Shop { get; } = new();
     public RestSiteManager RestSite { get; } = new();
-    public IReadOnlyList<RouteNode> Choices => routeMap.Choices;
-    public IReadOnlyList<RouteMapNode> MapNodes => routeMap.Nodes;
-    public IReadOnlyList<int> VisitedNodeIds => routeMap.VisitedNodeIds;
-    public int CurrentMapNodeId => routeMap.CurrentNodeId;
-    public int MinNodesPerStep => routeMap.MinNodesPerStep;
-    public int MaxNodesPerStep => routeMap.MaxNodesPerStep;
-    internal RouteMapState RouteMap => routeMap;
+    public IReadOnlyList<RouteNode> Choices { get; }
     public RouteNode Current { get; private set; }
     public int EncounterSeed { get; private set; }
     public AscentState State { get; private set; }
@@ -82,18 +56,13 @@ public sealed class AscentRun
     private readonly List<CardDataSO> rewardCards = new();
     public IReadOnlyList<CardDataSO> RewardCards => rewardCards;
 
-    private AscentRun(Random random, int minNodesPerStep, int maxNodesPerStep)
+    private AscentRun(Random random)
     {
-        if (random == null)
-        {
-            throw new ArgumentNullException(nameof(random));
-        }
-
         this.random = random;
-        routeMap = new RouteMapState(minNodesPerStep, maxNodesPerStep);
+        Choices = Array.AsReadOnly(choices);
     }
 
-    public AscentRun(IEnumerable<CardDataSO> startingCards, Random random, int minNodesPerStep = DefaultMinNodesPerStep, int maxNodesPerStep = DefaultMaxNodesPerStep) : this(random, minNodesPerStep, maxNodesPerStep)
+    public AscentRun(IEnumerable<CardDataSO> startingCards, Random random) : this(random)
     {
         if (startingCards != null)
         {
@@ -105,7 +74,6 @@ public sealed class AscentRun
             foreach (var card in DataManager.Instance.GetDefaultStarterCards())
                 if (card != null) Deck.CreateAndAddCardOrNull(card);
         }
-        GenerateMap();
         RollChoices();
     }
 
@@ -115,8 +83,7 @@ public sealed class AscentRun
     {
         run = null;
         if (checkpoint == null || !checkpoint.IsValid()) return false;
-        bool legacy = checkpoint.version == 1;
-        var restored = new AscentRun(random, legacy ? DefaultMinNodesPerStep : checkpoint.minNodesPerStep, legacy ? DefaultMaxNodesPerStep : checkpoint.maxNodesPerStep)
+        var restored = new AscentRun(random)
         {
             Stage = checkpoint.stage,
             Step = checkpoint.step,
@@ -125,61 +92,43 @@ public sealed class AscentRun
             Gold = checkpoint.gold,
             EncounterSeed = checkpoint.encounterSeed,
             RemainingRewardRerolls = checkpoint.rewardRerolls,
-            State = AscentState.Choosing
+            State = checkpoint.selectedChoice < 0 ? AscentState.Choosing : AscentState.InNode
         };
-        int selectedNodeId = restored.routeMap.RestoreFrom(checkpoint, random);
-        restored.RollChoices();
+        for (int i = 0; i < restored.choices.Length; i++)
+            restored.choices[i] = checkpoint.choices[i].ToNode();
 
-        if (selectedNodeId >= 0)
-        {
-            restored.State = AscentState.InNode;
-            restored.Current = restored.routeMap.FindNode(selectedNodeId).Encounter;
-        }
+        if (restored.State == AscentState.InNode)
+            restored.Current = restored.choices[checkpoint.selectedChoice];
         if (!checkpoint.TryRestoreContents(restored, restored.rewardCards)) return false;
         restored.RewardPending = restored.rewardCards.Count > 0;
         run = restored;
         return true;
     }
 
-    private void GenerateMap()
-    {
-        routeMap.Generate(random);
-    }
-
     private void RollChoices()
     {
-        routeMap.SetCurrentStep(Step);
-        State = AscentState.Choosing;
-    }
-
-    public bool CanChooseNode(int id)
-    {
-        if (State != AscentState.Choosing)
+        // Each slot is an independent roll. Shuffle the three encounter variants among the slots.
+        int offset = random.Next(3);
+        int stride = random.Next(2) + 1;
+        int battlePercent = 80 - (Step - 1) * 7;
+        for (int i = 0; i < choices.Length; i++)
         {
-            return false;
+            RouteNodeType type = RouteNodeType.Boss;
+            if (Step < StepsPerStage)
+            {
+                int roll = random.Next(200);
+                type = roll < 2 * battlePercent ? RouteNodeType.Battle
+                    : roll < 100 + battlePercent ? RouteNodeType.Rest : RouteNodeType.Shop;
+            }
+            choices[i] = new RouteNode(type, (offset + i * stride) % 3);
         }
-
-        return routeMap.CanChooseNode(id);
+        State = AscentState.Choosing;
     }
 
     public bool TryChoose(int index)
     {
-        if (index < 0 || index >= Choices.Count)
-        {
-            return false;
-        }
-
-        return TryChooseNode(Choices[index].Id);
-    }
-
-    public bool TryChooseNode(int nodeId)
-    {
-        if (!CanChooseNode(nodeId))
-        {
-            return false;
-        }
-
-        Current = routeMap.Visit(nodeId);
+        if (State != AscentState.Choosing || index < 0 || index >= choices.Length) return false;
+        Current = choices[index];
         State = AscentState.InNode;
         RewardPending = false;
         rewardCards.Clear();
@@ -314,7 +263,6 @@ public sealed class AscentRun
             }
             Stage++;
             Step = 1;
-            GenerateMap();
         }
         else Step++;
         RollChoices();

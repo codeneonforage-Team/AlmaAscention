@@ -1357,7 +1357,6 @@ GameObject:
   - component: {fileID: 4072837192953091430}
   - component: {fileID: 1814943121037569810}
   - component: {fileID: 294002275793709186}
-  - component: {fileID: 8975404260990600111}
   m_Layer: 5
   m_Name: AscentRouteUI
   m_TagString: Untagged
@@ -1449,27 +1448,6 @@ MonoBehaviour:
   - {fileID: 3581206189412667001}
   - {fileID: 5471703449342147903}
   - {fileID: 6104181506332357983}
-  mapView: {fileID: 8975404260990600111}
---- !u!114 &8975404260990600111
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6963542052774313497}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e3cb6e8621fd40f68fd10235052f6c09, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RouteMapUI
-  nodePrefab: {fileID: 2506787238104823467, guid: 6a30491248d54e8f907d58d325732ad7, type: 3}
-  connectionPrefab: {fileID: 358834589884251631, guid: d2e60772762d4c77b0fe0ac45d550b1b, type: 3}
-  battleIcon: {fileID: 0}
-  restIcon: {fileID: 0}
-  shopIcon: {fileID: 0}
-  bossIcon: {fileID: 0}
-  unvisitedLineColor: {r: 0.55, g: 0.58, b: 0.67, a: 0.7}
-  visitedLineColor: {r: 0.45, g: 0.9, b: 0.65, a: 1}
 --- !u!1 &7759135360414107491
 GameObject:
   m_ObjectHideFlags: 0

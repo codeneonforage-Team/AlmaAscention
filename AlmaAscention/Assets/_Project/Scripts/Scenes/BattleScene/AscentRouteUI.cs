@@ -12,7 +12,6 @@ public sealed class AscentRouteUI : MonoBehaviour
     [SerializeField] private TMP_Text resources;
     [SerializeField] private Button[] buttons;
     [SerializeField] private TMP_Text[] captions;
-    [SerializeField] private RouteMapUI mapView;
 
     private AscentRun run;
     private Action<MonsterDataSO> onBattleSelected;
@@ -88,15 +87,14 @@ public sealed class AscentRouteUI : MonoBehaviour
             return;
         }
         Show(run.Step == AscentRun.StepsPerStage ? "도전할 보스를 선택하세요" : "다음 경로를 선택하세요", outcome);
-        if (mapView == null)
+        for (int i = 0; i < run.Choices.Count; i++)
         {
-            mapView = GetComponent<RouteMapUI>();
-            if (mapView == null)
-            {
-                mapView = gameObject.AddComponent<RouteMapUI>();
-            }
+            int index = i;
+            var node = run.Choices[i];
+            var monster = RouteEncounter.Resolve(node, run.Stage);
+            bool isBattle = node.Type == RouteNodeType.Battle || node.Type == RouteNodeType.Boss;
+            ActionButton(i, Describe(node, monster), () => Choose(index, monster), !isBattle || monster != null);
         }
-        mapView.Show(run, buttons[0], Choose);
     }
 
     public void ShowReward(string outcome = "")
@@ -134,13 +132,27 @@ public sealed class AscentRouteUI : MonoBehaviour
         ActionButton(2, "카드 선택으로 돌아가기", () => ShowReward());
     }
 
-    private void Choose(int nodeId, MonsterDataSO monster)
+    private static string Describe(RouteNode node, MonsterDataSO monster)
+    {
+        switch (node.Type)
+        {
+            case RouteNodeType.Rest:
+                return $"휴식 구역\n체력 +{node.RestHealing}" + (node.RestGold > 0 ? $" · 골드 +{node.RestGold}" : "") + " 또는 카드 강화";
+            case RouteNodeType.Shop:
+                return $"상점\n랜덤 카드 진열 · {AscentRun.CardPrice} 골드~";
+            default:
+                string type = node.Type == RouteNodeType.Boss ? "보스 전투" : "일반 전투";
+                if (monster == null) return $"{type}\n몬스터 데이터 없음";
+                return $"{type}\n{RouteEncounter.Preview(monster)}\n승리 보상 {node.VictoryGold} 골드";
+        }
+    }
+
+    private void Choose(int index, MonsterDataSO monster)
     {
         if (StageTransitionPlayer.IsPlaying) return;
-        if (!run.TryChooseNode(nodeId))
-        {
-            return;
-        }
+        var type = run.Choices[index].Type;
+        if ((type == RouteNodeType.Battle || type == RouteNodeType.Boss) && monster == null) return;
+        if (!run.TryChoose(index)) return;
         ShowCurrentNode(monster, playTransition: true);
     }
 
@@ -244,7 +256,6 @@ public sealed class AscentRouteUI : MonoBehaviour
     private void Show(string title, string detail)
     {
         gameObject.SetActive(true);
-        mapView?.Hide();
         location.text = $"스테이지 {run.Stage} / {AscentRun.StageCount}     ·     {run.Step} / {AscentRun.StepsPerStage} 단계";
         heading.text = title;
         this.detail = detail;
