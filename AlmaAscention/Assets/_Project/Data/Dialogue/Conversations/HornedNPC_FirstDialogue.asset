@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 02fbffff23178a3488fc418e4d981472, type: 3}
+  m_Name: HornedNPC_FirstDialogue
+  m_EditorClassIdentifier: Assembly-CSharp::DialogueData
+  lines:
+  - speaker: {fileID: 11400000, guid: 4ab4e183e3750db4f9553416e09808f4, type: 2}
+    text: "\uCC98\uC74C \uBCF4\uB294 \uC5BC\uAD74\uC774\uB124. \uD639\uC2DC \uAE38\uC744 \uC783\uC5C8\uC5B4?"
+  - speaker: {fileID: 11400000, guid: 1b6e7560af7d5b2468d956bf2d93baa6, type: 2}
+    text: "\uC5EC\uAE30\uB294 \uC5B4\uB514 ... \uB098\uB294 \uB204\uAD6C"
+  - speaker: {fileID: 11400000, guid: 4ab4e183e3750db4f9553416e09808f4, type: 2}
+    text: "\uC5EC\uAE34 \uD130\uBBF8\uB110\uC774\uC57C. \uC800 \uC704\uCABD \uBB38\uC744 \uC9C0\uB098\uBA74 \uC804\uD22C\uAC00 \uC2DC\uC791\uB3FC."
+  - speaker: {fileID: 11400000, guid: 4ab4e183e3750db4f9553416e09808f4, type: 2}
+    text: "\uADF8\uB7EC\uB2C8 \uC11C\uB450\uB974\uC9C0 \uB9C8. \uC900\uBE44\uAC00 \uB418\uBA74 \uADF8\uB54C \uAC00\uB3C4 \uB2A6\uC9C0 \uC54A\uC544."

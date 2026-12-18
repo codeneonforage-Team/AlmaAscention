@@ -1,24 +1,18 @@
 using UnityEngine;
 
+[RequireComponent(typeof(Interactable))]
 public sealed class TerminalBattleEntrance : MonoBehaviour
 {
-    [SerializeField] private Vector2 entranceCenter = new Vector2(0, 1.25f);
-    [SerializeField] private Vector2 entranceSize = new Vector2(2.7f, .6f);
     [SerializeField] private string battleScene = "BattleScene";
-    private PlayerCharacter player;
-    private void Start() => player = FindAnyObjectByType<PlayerCharacter>();
-    private void Update()
+    private Interactable interactable;
+
+    private void Awake() => interactable = GetComponent<Interactable>();
+    private void OnEnable() => interactable.OnInteract += EnterBattle;
+    private void OnDisable() => interactable.OnInteract -= EnterBattle;
+
+    private void EnterBattle(PlayerCharacter player)
     {
-        if (player == null || SceneFadeTransition.IsTransitioning || SettingManager.IsOpen) return;
-        Vector2 d = (Vector2)player.transform.position - entranceCenter;
-        if (Mathf.Abs(d.x) <= entranceSize.x/2 && Mathf.Abs(d.y) <= entranceSize.y/2)
-        {
-            player.SetMovementEnabled(false);
-            SceneFadeTransition.Go(battleScene);
-        }
-    }
-    private void OnDrawGizmosSelected()
-    {
-        Gizmos.color=Color.cyan; Gizmos.DrawWireCube(entranceCenter, entranceSize);
+        player.SetMovementEnabled(false);
+        SceneFadeTransition.Go(battleScene);
     }
 }
