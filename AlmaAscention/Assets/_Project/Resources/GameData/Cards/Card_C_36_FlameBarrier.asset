@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f5044664e9fbb742ad57be4bc1b3007, type: 3}
+  m_Name: Card_C_36_FlameBarrier
+  m_EditorClassIdentifier: Assembly-CSharp::CNF.Data.CardDataSO
+  CustomParams: []
+  CardID: C_36_FlameBarrier
+  CardName: "\uC6A9\uC554\uBCBD"
+  UpgradedCardName: "\uC6A9\uC554\uBCBD+"
+  Description: "\uBC29\uC5B4\uB3C4\uB97C {block} \uC5BB\uC2B5\uB2C8\uB2E4. \uC774\uBC88 \uD134\uC5D0 \uD53C\uACA9\uB2F9\uD560 \uB54C\uB9C8\uB2E4 \uACF5\uACA9\uC790\uC5D0\uAC8C 4\uC758 \uD53C\uD574\uB97C \uBC18\uC0AC\uD569\uB2C8\uB2E4."
+  UpgradedDescription: 
+  CardArt: {fileID: 0}
+  CardType: 1
+  Rarity: 2
+  TargetType: 0
+  BaseCost: 1
+  UpgradedCost: 1
+  IsXCost: 0
+  IsExhaust: 0
+  IsUpgradedExhaust: 0
+  IsEthereal: 0
+  IsRetain: 0
+  IsInnate: 0
+  AnimTriggerName: Attack
+  HitVFXPrefab: {fileID: 0}
+  CastSFX: {fileID: 0}
+  CameraShakeIntensity: 0.2
+  Effects: []
+  references:
+    version: 2
+    RefIds: []

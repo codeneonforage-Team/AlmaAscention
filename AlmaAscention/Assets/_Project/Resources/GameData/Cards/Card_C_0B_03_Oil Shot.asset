@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f5044664e9fbb742ad57be4bc1b3007, type: 3}
+  m_Name: Card_C_0B_03_Oil Shot
+  m_EditorClassIdentifier: Assembly-CSharp::CNF.Data.CardDataSO
+  CustomParams: []
+  CardID: C_0B_03_Oil Shot
+  CardName: "\uC624\uC77C\uC0F7"
+  UpgradedCardName: "\uC624\uC77C\uC0F7+"
+  Description: "\uC801\uD558\uB098(\uB2E8\uC77C)\uC5D0\uAC8C \uB370\uBBF8\uC9C0\uB97C \uC900\uB2E4. \uB9CC\uC57D \uC0C1\uB300\uAC00 \uD654\uC0C1(\uC9C0\uC18D\uB370\uBBF8\uC9C0)\uC0C1\uD0DC\uC77C\uC2DC 2\uBC30 \uB370\uBBF8\uC9C0 \uD639\uC740 \uD070\uB370\uBBF8\uC9C0. \uD654\uC0C1\uB370\uBBF8\uC9C0\uB97C 2\uBC30\uB85C \uB298\uB9AC\uB294 \uB300 \uD654\uC0C1 \uC0C1\uD0DC\uB85C \uB9CC\uB4ED\uB2C8\uB2E4."
+  UpgradedDescription: 
+  CardArt: {fileID: 0}
+  CardType: 0
+  Rarity: 1
+  TargetType: 0
+  BaseCost: 1
+  UpgradedCost: 1
+  IsXCost: 0
+  IsExhaust: 0
+  IsUpgradedExhaust: 0
+  IsEthereal: 0
+  IsRetain: 0
+  IsInnate: 0
+  AnimTriggerName: Attack
+  HitVFXPrefab: {fileID: 0}
+  CastSFX: {fileID: 0}
+  CameraShakeIntensity: 0.2
+  Effects: []
+  references:
+    version: 2
+    RefIds: []

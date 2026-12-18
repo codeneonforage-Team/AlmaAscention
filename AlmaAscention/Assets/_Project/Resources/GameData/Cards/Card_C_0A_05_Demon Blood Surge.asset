@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f5044664e9fbb742ad57be4bc1b3007, type: 3}
+  m_Name: Card_C_0A_05_Demon Blood Surge
+  m_EditorClassIdentifier: Assembly-CSharp::CNF.Data.CardDataSO
+  CustomParams: []
+  CardID: C_0A_05_Demon Blood Surge
+  CardName: "\uADC0\uD608\uACA9"
+  UpgradedCardName: "\uADC0\uD608\uACA9+"
+  Description: "\uC774\uBC88\uC804\uD22C\uC5D0\uC11C \uC801\uC744 \uD0C0\uACA9 \uD560\uB584\uB9C8\uB2E4 \uD798\uC774 1\uC529 \uC99D\uAC00\uD569\uB2C8\uB2E4."
+  UpgradedDescription: 
+  CardArt: {fileID: 0}
+  CardType: 2
+  Rarity: 1
+  TargetType: 0
+  BaseCost: 1
+  UpgradedCost: 1
+  IsXCost: 0
+  IsExhaust: 0
+  IsUpgradedExhaust: 0
+  IsEthereal: 0
+  IsRetain: 0
+  IsInnate: 0
+  AnimTriggerName: Attack
+  HitVFXPrefab: {fileID: 0}
+  CastSFX: {fileID: 0}
+  CameraShakeIntensity: 0.2
+  Effects: []
+  references:
+    version: 2
+    RefIds: []

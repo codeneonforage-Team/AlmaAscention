@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f5044664e9fbb742ad57be4bc1b3007, type: 3}
+  m_Name: Card_C_54_FiendFire
+  m_EditorClassIdentifier: Assembly-CSharp::CNF.Data.CardDataSO
+  CustomParams: []
+  CardID: C_54_FiendFire
+  CardName: "\uC7A1\uB3D9\uC0AC\uB2C8 \uB300\uD3EC"
+  UpgradedCardName: "\uC7A1\uB3D9\uC0AC\uB2C8 \uB300\uD3EC+"
+  Description: "\uC18C\uBA78. \uC190\uC5D0 \uB4E0 \uBAA8\uB4E0 \uCE74\uB4DC\uB97C \uC18C\uBA78\uC2DC\uD0B5\uB2C8\uB2E4. \uC18C\uBA78\uD55C \uCE74\uB4DC 1\uC7A5\uB2F9 {dmg}\uC758 \uD53C\uD574\uB97C \uC785\uD799\uB2C8\uB2E4."
+  UpgradedDescription: 
+  CardArt: {fileID: 0}
+  CardType: 0
+  Rarity: 3
+  TargetType: 0
+  BaseCost: 1
+  UpgradedCost: 1
+  IsXCost: 0
+  IsExhaust: 0
+  IsUpgradedExhaust: 0
+  IsEthereal: 0
+  IsRetain: 0
+  IsInnate: 0
+  AnimTriggerName: Attack
+  HitVFXPrefab: {fileID: 0}
+  CastSFX: {fileID: 0}
+  CameraShakeIntensity: 0.2
+  Effects: []
+  references:
+    version: 2
+    RefIds: []
