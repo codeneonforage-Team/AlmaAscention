@@ -9,10 +9,14 @@ using CNF.Data;
 [Serializable]
 public sealed class AscentCheckpoint
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
     public int version;
     public int stage, step, hp, maxHP, gold;
     public int rewardRerolls, encounterSeed;
+    public int minNodesPerStep, maxNodesPerStep;
+    public MapNode[] mapNodes;
+    public int currentMapNodeId, selectedNodeId;
+    public int[] visitedNodeIds;
     public Choice[] choices;
     public int selectedChoice;
     public Card[] deck;
@@ -27,6 +31,26 @@ public sealed class AscentCheckpoint
         public RouteNodeType type;
         public int variant;
         public RouteNode ToNode() => new RouteNode(type, variant);
+    }
+
+    [Serializable]
+    public struct MapNode
+    {
+        public int id, step, lane, variant;
+        public RouteNodeType type;
+        public int[] nextIds;
+
+        public MapNode(RouteMapNode node)
+        {
+            id = node.Encounter.Id;
+            step = node.Step;
+            lane = node.Lane;
+            variant = node.Encounter.Variant;
+            type = node.Encounter.Type;
+            nextIds = (int[])node.NextIds.Clone();
+        }
+
+        public RouteMapNode ToMapNode() => new RouteMapNode(new RouteNode(type, variant, id), step, lane, (int[])nextIds.Clone());
     }
 
     [Serializable]
@@ -113,6 +137,7 @@ public sealed class AscentCheckpoint
     internal AscentCheckpoint(AscentRun run)
     {
         version = CurrentVersion;
+        run.RouteMap.CaptureTo(this, run.State == AscentState.InNode);
         stage = run.Stage;
         step = run.Step;
         hp = run.HP;
@@ -120,10 +145,6 @@ public sealed class AscentCheckpoint
         gold = run.Gold;
         rewardRerolls = run.RemainingRewardRerolls;
         encounterSeed = run.EncounterSeed;
-        choices = run.Choices.Select(n => new Choice { type = n.Type, variant = n.Variant }).ToArray();
-        selectedChoice = run.State == AscentState.InNode
-            ? Array.FindIndex(choices, n => n.variant == run.Current.Variant && n.type == run.Current.Type)
-            : -1;
         deck = run.Deck.Cards.Select(c => new Card
         {
             id = c.CardID, instanceGuid = c.InstanceGUID, upgraded = c.IsUpgraded, enchantment = c.EnchantmentID
@@ -141,20 +162,17 @@ public sealed class AscentCheckpoint
 
     internal bool IsValid()
     {
-        if (version != CurrentVersion || stage < 1 || stage > AscentRun.StageCount ||
+        if ((version != 1 && version != CurrentVersion) || stage < 1 || stage > AscentRun.StageCount ||
             step < 1 || step > AscentRun.StepsPerStage || hp <= 0 || hp > maxHP || gold < 0 ||
             rewardRerolls < 0 || rewardRerolls > AscentRun.RerollsPerBattle ||
-            choices == null || choices.Length != 3 || selectedChoice < -1 || selectedChoice >= choices.Length ||
+            choices == null || choices.Length < 1 || selectedChoice < -1 || selectedChoice >= choices.Length ||
             deck == null || relics == null || potionSlots == null || potionSlots.Length < PotionManager.DefaultSlotCount ||
             rewardCards == null || rewardCards.Length > 2)
             return false;
 
-        var variants = new HashSet<int>();
-        foreach (var n in choices)
+        if (!RouteMapState.IsValidCheckpoint(this))
         {
-            if (n.variant < 0 || n.variant >= choices.Length || !variants.Add(n.variant) ||
-                !Enum.IsDefined(typeof(RouteNodeType), n.type) ||
-                (n.type == RouteNodeType.Boss) != (step == AscentRun.StepsPerStage)) return false;
+            return false;
         }
         return rewardCards.Length == 0 || (selectedChoice >= 0 &&
             (choices[selectedChoice].type == RouteNodeType.Battle || choices[selectedChoice].type == RouteNodeType.Boss));
