@@ -671,6 +671,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1190541416387044044, guid: 7c4bc9bf931c02148825935388939d7e, type: 3}
+      propertyPath: m_AdditionalShaderChannelsFlag
+      value: 25
+      objectReference: {fileID: 0}
     - target: {fileID: 3474288879514357623, guid: 7c4bc9bf931c02148825935388939d7e, type: 3}
       propertyPath: m_Name
       value: BattleUI
@@ -793,7 +797,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
 --- !u!114 &1316787839
 MonoBehaviour:
@@ -1510,6 +1514,10 @@ MonoBehaviour:
   cardUI: {fileID: 844748945}
   route: {fileID: 1254551513}
   battleHud: {fileID: 1254551514}
+  useSideViewWorldStage: 1
+  stagePresenter: {fileID: 0}
+  cameraRig: {fileID: 0}
+  testOpponent: {fileID: 11400000, guid: 32d610994e4beb04b8f93cbd221a09cf, type: 2}
 --- !u!4 &2139381387
 Transform:
   m_ObjectHideFlags: 0

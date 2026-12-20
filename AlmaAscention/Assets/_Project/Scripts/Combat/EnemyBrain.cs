@@ -16,7 +16,7 @@ namespace AlmaAscention.Combat
         {
             internal int PhaseIndex, ActionOpportunityNumber, ConsecutiveUseCount;
             internal string LastPatternID;
-            internal Dictionary<string, int> Cooldowns;
+            internal Dictionary<string, int> Cooldowns, Uses;
             internal Dictionary<int, int> Cursors;
             internal ulong RandomState;
         }
@@ -27,6 +27,7 @@ namespace AlmaAscention.Combat
             ActionOpportunityNumber = _actionOpportunityNumber,
             ConsecutiveUseCount = _consecutiveUseCount,
             LastPatternID = _lastPatternID,
+            Uses = new Dictionary<string, int>(_uses),
             Cooldowns = new Dictionary<string, int>(_cooldownRemaining, StringComparer.Ordinal),
             Cursors = new Dictionary<int, int>(_sequentialCursorByPhase),
             RandomState = (_random as CombatRandom)?.State ?? 0
@@ -38,6 +39,8 @@ namespace AlmaAscention.Combat
             _actionOpportunityNumber = snapshot.ActionOpportunityNumber;
             _consecutiveUseCount = snapshot.ConsecutiveUseCount;
             _lastPatternID = snapshot.LastPatternID;
+            _uses.Clear();
+            foreach (var pair in snapshot.Uses) _uses.Add(pair.Key, pair.Value);
             _cooldownRemaining.Clear();
             foreach (var pair in snapshot.Cooldowns) _cooldownRemaining.Add(pair.Key, pair.Value);
             _sequentialCursorByPhase.Clear();
@@ -46,6 +49,8 @@ namespace AlmaAscention.Combat
                 random.State = snapshot.RandomState;
         }
         private readonly MonsterDataSO _data;
+        private readonly Dictionary<string, int> _uses = new();
+        private readonly EnemyRuntime _owner;
         private readonly Random _random;
         private readonly IReadOnlyList<MonsterPhaseData> _phases;
         private readonly Dictionary<string, int> _cooldownRemaining = new(StringComparer.Ordinal);
@@ -66,10 +71,11 @@ namespace AlmaAscention.Combat
         public int ConsecutiveUseCount => _consecutiveUseCount;
         public MonsterPhaseData CurrentPhase => _phases[_phaseIndex];
 
-        public EnemyBrain(MonsterDataSO data, Random random)
+        public EnemyBrain(MonsterDataSO data, Random random, EnemyRuntime owner = null)
         {
             if (data == null) throw new ArgumentNullException(nameof(data));
 
+            _owner = owner;
             _data = data;
             _random = random ?? new Random();
             _phases = data.GetEffectivePhases();
@@ -93,6 +99,7 @@ namespace AlmaAscention.Combat
         {
             _actionOpportunityNumber++;
             AdvancePhase(currentHPRatio);
+            if (_data.Passive) return null;
 
             MonsterPhaseData phase = CurrentPhase;
 
@@ -115,6 +122,11 @@ namespace AlmaAscention.Combat
                 _consecutiveUseCount = 1;
             _lastPatternID = selected.PatternID;
 
+            if (!string.IsNullOrEmpty(selected.PatternID))
+            {
+                _uses.TryGetValue(selected.PatternID, out int uses);
+                _uses[selected.PatternID] = uses + 1;
+            }
             TickCooldowns();
             if (selected.CooldownTurns > 0 && !string.IsNullOrEmpty(selected.PatternID))
                 _cooldownRemaining[selected.PatternID] = selected.CooldownTurns;
@@ -155,6 +167,13 @@ namespace AlmaAscention.Combat
 
         private bool PassesConditions(MonsterSkillPatternData pattern, float currentHPRatio)
         {
+            if (_actionOpportunityNumber < pattern.FirstOpportunity || currentHPRatio < pattern.MinHPRatioCondition)
+                return false;
+            if (pattern.MaxUsesPerBattle > 0 && !string.IsNullOrEmpty(pattern.PatternID) &&
+                _uses.TryGetValue(pattern.PatternID, out int count) && count >= pattern.MaxUsesPerBattle)
+                return false;
+            if (pattern.RequireLastSurvivor && (_owner == null || _owner.Battle == null || _owner.Battle.LivingCount != 1))
+                return false;
             if (GetCooldownRemaining(pattern.PatternID) > 0) return false;
             if (pattern.MaxConsecutiveUses > 0 &&
                 string.Equals(pattern.PatternID, _lastPatternID, StringComparison.Ordinal) &&
@@ -197,64 +216,24 @@ namespace AlmaAscention.Combat
 
         private MonsterSkillPatternData SelectNormalCandidate(MonsterPhaseData phase, float currentHPRatio)
         {
-            // 1단계: 조건(쿨다운/연속 사용/주기/체력) 다 만족하는 일반 패턴만 봄.
-            MonsterSkillPatternData result = CollectAndPick(phase, currentHPRatio, ignoreCooldown: false, ignoreAllConditions: false);
-            if (result != null) return result;
-
-            // 2단계(완화 1): 쿨다운만 빼고 다시 봄.
-            result = CollectAndPick(phase, currentHPRatio, ignoreCooldown: true, ignoreAllConditions: false);
-            if (result != null) return result;
-
-            // 3단계(완화 2): 조건 다 무시하고 이 페이즈 일반 패턴 중에서 그냥 정함.
-            result = CollectAndPick(phase, currentHPRatio, ignoreCooldown: true, ignoreAllConditions: true);
-            if (result != null) return result;
-
-            // 최종 안전망: 일반 패턴은 있는데(가중치 다 0 이하 등) 뽑기 자체가 실패한 경우,
-            // 그냥 목록 첫 패턴으로 확정함. 일반 패턴이 아예 없으면 그때 null(후보 없음).
-            for (int i = 0; i < phase.Patterns.Count; i++)
-            {
-                MonsterSkillPatternData pattern = phase.Patterns[i];
-                if (pattern != null && !pattern.IsSpecialPattern)
-                    return pattern;
-            }
-            return null;
-        }
-
-        private MonsterSkillPatternData CollectAndPick(MonsterPhaseData phase, float currentHPRatio, bool ignoreCooldown, bool ignoreAllConditions)
-        {
             _normalCandidates.Clear();
-            for (int i = 0; i < phase.Patterns.Count; i++)
+            foreach (var pattern in phase.Patterns)
             {
-                MonsterSkillPatternData pattern = phase.Patterns[i];
-                if (pattern == null || pattern.IsSpecialPattern) continue;
-
-                if (!ignoreAllConditions)
-                {
-                    if (ignoreCooldown)
-                    {
-                        // 쿨다운만 빼고 나머진 그대로 검사.
-                        bool passesConsecutive = pattern.MaxConsecutiveUses <= 0 ||
-                            !string.Equals(pattern.PatternID, _lastPatternID, StringComparison.Ordinal) ||
-                            _consecutiveUseCount < pattern.MaxConsecutiveUses;
-                        bool passesTurnModulo = pattern.TurnModulo <= 0 || _actionOpportunityNumber % pattern.TurnModulo == 0;
-                        bool passesHPRatio = currentHPRatio <= pattern.MaxHPRatioCondition;
-                        if (!passesConsecutive || !passesTurnModulo || !passesHPRatio) continue;
-                    }
-                    else if (!PassesConditions(pattern, currentHPRatio))
-                    {
-                        continue;
-                    }
-                }
-
-                _normalCandidates.Add(pattern);
+                if (pattern != null && !pattern.IsSpecialPattern && PassesConditions(pattern, currentHPRatio))
+                    _normalCandidates.Add(pattern);
             }
 
+            // All gates are hard constraints. With no legal move the enemy waits.
             if (_normalCandidates.Count == 0) return null;
+            if (_owner != null && _data.Behavior != null)
+            {
+                var choice = _data.Behavior.Choose(_owner, _normalCandidates);
+                if (choice != null && _normalCandidates.Contains(choice)) return choice;
+            }
 
             if (phase.SelectionMode == EPatternSelectionMode.Sequential)
                 return PickSequential(phase, _normalCandidates);
 
-            // 가중 랜덤 모드: 양수 가중치 후보가 하나도 없으면 null 반환해서 위에서 완화 단계로 넘어가게 함.
             return PickWeighted(_normalCandidates);
         }
 

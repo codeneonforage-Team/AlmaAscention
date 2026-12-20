@@ -36,6 +36,11 @@ public sealed class BattleScene : MonoBehaviour
     private readonly List<CardInstance> visibleCards = new();
     private string log = "손패의 카드를 위쪽 전투 영역으로 드래그해 사용하세요.";
 
+#if UNITY_EDITOR
+    [Tooltip("에디터에서 전투 노드에 진입할 때 상대를 교체합니다. 보상 및 진행은 원래 노드를 따릅니다.")]
+    [SerializeField] private MonsterDataSO testOpponent;
+#endif
+
     private void Start()
     {
         cardUI.Initialize(this);
@@ -121,6 +126,9 @@ public sealed class BattleScene : MonoBehaviour
         playerPortrait.sprite = player.Portrait;
         playerPortrait.enabled = playerPortrait.sprite != null;
         monster = encounter;
+#if UNITY_EDITOR
+        if (testOpponent != null) monster = testOpponent;
+#endif
         enemyPortrait.sprite = monster.PortraitOrSprite != null ? monster.PortraitOrSprite : enemyArt;
         enemyPortrait.enabled = enemyPortrait.sprite != null;
         Enemy = NewCombatant(monster.MonsterName, 1);
@@ -249,7 +257,32 @@ public sealed class BattleScene : MonoBehaviour
     }
 
     private void OnLog(string value) => log=value;
-    private void Update() { if(Flow!=null) Refresh(); }
+    private void Update()
+    {
+        if (Flow == null) return;
+        var keyboard = UnityEngine.InputSystem.Keyboard.current;
+        if (keyboard != null && keyboard.tabKey.wasPressedThisFrame && Flow.CanEndTurn && !cardUI.IsDragging)
+            SelectNextTarget();
+        Refresh();
+    }
+
+    public void SelectNextTarget()
+    {
+        if (Flow == null) return;
+        var enemies = Flow.Enemies;
+        int current = 0;
+        while (current < enemies.Count && enemies[current].Status != Enemy) current++;
+        for (int offset = 1; offset <= enemies.Count; offset++)
+        {
+            var next = enemies[(current + offset) % enemies.Count];
+            if (!next.Status.IsAlive) continue;
+            Enemy = next.Status;
+            enemyPortrait.sprite = next.Data.PortraitOrSprite ?? enemyArt;
+            if (useSideViewWorldStage) stagePresenter?.ShowTarget(enemyPortrait.sprite);
+            enemyPortrait.enabled = !useSideViewWorldStage && enemyPortrait.sprite != null;
+            return;
+        }
+    }
     private void OnDestroy()
     {
         CombatEvents.OnDamageTaken -= HandleDamageTaken;
@@ -280,7 +313,8 @@ public sealed class BattleScene : MonoBehaviour
         string type = run.Current.Type == RouteNodeType.Boss ? "보스 전투" : "일반 전투";
         header.text=$"스테이지 {run.Stage} · {run.Step}단계     /     {type}     /     {Flow.RoundNumber}턴";
         playerInfo.text=$"플레이어\nHP {Flow.Player.CurrentHP} / {Flow.Player.MaxHP}     방어 {Flow.Player.Block}\n마나 {Flow.Player.CurrentMana} / {Flow.Player.MaxMana}";
-        var runtime=Flow.Enemies[0];
+        if (Enemy == null || !Enemy.IsAlive || !Enemy.gameObject.activeInHierarchy) SelectNextTarget();
+        var runtime = Enemy.GetComponent<EnemyRuntime>();
         string intent = runtime.CurrentIntent?.PatternName ?? "행동 없음";
         if (runtime.GetPreviewDamagePerHit() > 0)
         {
@@ -289,13 +323,16 @@ public sealed class BattleScene : MonoBehaviour
         }
         if (runtime.GetPreviewBlock() > 0) intent += $" · 방어 +{runtime.GetPreviewBlock()}";
         string phase = runtime.CurrentPhase?.PhaseName;
-        enemyInfo.text=$"{monster.MonsterName}" +
-            (string.IsNullOrEmpty(phase) || phase == monster.MonsterName ? "" : $" · {phase}") +
+        foreach (var mechanic in runtime.Mechanics)
+            if (!string.IsNullOrEmpty(mechanic.Description)) intent += $" · {mechanic.Description}";
+        string targetHint = Flow.LivingCount > 1 ? $" [Tab 대상 변경 · {Flow.LivingCount}명]" : "";
+        enemyInfo.text = runtime.Data.MonsterName + targetHint +
+            (string.IsNullOrEmpty(phase) || phase == runtime.Data.MonsterName ? "" : $" · {phase}") +
             $"\nHP {Enemy.CurrentHP} / {Enemy.MaxHP}     방어 {Enemy.Block}\n다음 행동 · {intent}";
         message.text = route.SaveFailed ? AscentRouteUI.SaveFailureMessage : log;
         piles.text=$"뽑을 카드 {Flow.DeckManager.DrawPile.Count}     버린 카드 {Flow.DeckManager.DiscardPile.Count}     소멸 {Flow.DeckManager.ExhaustPile.Count}";
         visibleCards.Clear();visibleCards.AddRange(Flow.DeckManager.HandCards);
-        var ctx=new CombatContext {Caster=Flow.Player,PrimaryTarget=Enemy,AllEnemies=new[]{Enemy},DeckOps=Flow.DeckManager};
+        var ctx = Flow.BuildContext(Enemy);
         cardUI.Refresh(ctx);
         endTurn.interactable = Flow.CanEndTurn && !cardUI.IsDragging && !StageTransitionPlayer.IsPlaying;
     }

@@ -112,6 +112,13 @@ public sealed class BattleStagePresenter : MonoBehaviour
             hiddenUiEnemyPortrait.enabled = false;
     }
 
+    public void ShowTarget(Sprite sprite)
+    {
+        if (!isStageActive) return;
+        ApplyActorSprite(monsterRenderer, sprite, isBossEncounter ? bossTargetHeight : monsterTargetHeight,
+            flipX: !monsterSpriteFacesLeftByDefault);
+    }
+
     public void HideEncounterStage()
     {
         isStageActive = false;

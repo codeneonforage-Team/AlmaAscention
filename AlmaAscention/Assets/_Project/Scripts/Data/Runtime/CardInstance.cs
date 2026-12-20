@@ -18,7 +18,7 @@ namespace CNF.Data
             public readonly CardInstance Card;
             public readonly bool Upgraded;
             public readonly string Enchantment;
-            public readonly int Cost, Damage, Block, OverloadReduction;
+            public readonly int Cost, Damage, Block, OverloadReduction, LockedRounds, DamageOnPlay;
             public readonly bool Overloaded, SuppressUpgradeCandidate;
 
             public CombatState(CardInstance card)
@@ -26,6 +26,8 @@ namespace CNF.Data
                 Card = card;
                 Upgraded = card._isUpgraded;
                 Enchantment = card._enchantmentId;
+                LockedRounds = card.LockedRounds;
+                DamageOnPlay = card.DamageOnPlay;
                 Cost = card.TempCostOverride;
                 Damage = card.BonusDamage;
                 Block = card.BonusBlock;
@@ -42,6 +44,8 @@ namespace CNF.Data
             if (state.Card != this) throw new InvalidOperationException("다른 카드의 상태를 복원할 수 없습니다.");
             _isUpgraded = state.Upgraded;
             _enchantmentId = state.Enchantment;
+            LockedRounds = state.LockedRounds;
+            DamageOnPlay = state.DamageOnPlay;
             TempCostOverride = state.Cost;
             BonusDamage = state.Damage;
             BonusBlock = state.Block;
@@ -57,6 +61,8 @@ namespace CNF.Data
 
         // 전투 중 일시적 수치 변경용 (예: 이번 턴 코스트 0, 이번 전투 동안 피해량 +3 등)
         public int TempCostOverride = -1;
+        public int LockedRounds;
+        public int DamageOnPlay;
         public int BonusDamage;
         public int BonusBlock;
 

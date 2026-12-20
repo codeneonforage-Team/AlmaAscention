@@ -23,7 +23,7 @@ namespace AlmaAscention.Combat
     // 전투 상태(턴/행동 순서/승패)만 관리하는 오케스트레이터임.
     // 몬스터별 패턴 "선택" 규칙은 EnemyBrain/EnemyRuntime 몫이고, 여긴 그 결과(CurrentIntent)를
     // 언제 실행하고 언제 다음 의도 다시 물어볼지만 정함.
-    public class BattleFlow : MonoBehaviour
+    public partial class BattleFlow : MonoBehaviour
     {
         public StatusController Player { get; private set; }
         public BattleDeckManager DeckManager { get; private set; }
@@ -78,7 +78,7 @@ namespace AlmaAscention.Combat
                 Player.OnManaChanged += HandlePlayerManaChanged;
             }
 
-            CombatRandom setupRandom = new CombatRandom(seed);
+            ResetEncounter(seed);
             DeckManager = new BattleDeckManager(masterDeck, new CombatRandom(seed));
             DeckManager.CardExhausted += HandleCardExhausted;
             DeckManager.Reshuffled += HandleDeckReshuffled;
@@ -93,22 +93,24 @@ namespace AlmaAscention.Combat
             _enemyStatusCache.Clear();
             foreach (var (data, status) in enemySetups)
             {
-                EnemyRuntime runtime = status.GetComponent<EnemyRuntime>();
-                if (runtime == null) runtime = status.gameObject.AddComponent<EnemyRuntime>();
-                runtime.Initialize(data, status, player, new CombatRandom(setupRandom.Next()));
-                _enemies.Add(runtime);
-                _enemyStatusCache.Add(status);
+                RegisterEnemy(data, status, 1);
             }
 
             SetState(EBattleState.Initializing);
+            ResolveDeaths();
         }
 
         public void StartBattle()
         {
             if (State != EBattleState.Initializing || _isBattleOver) return;
 
-            for (int i = 0; i < _enemies.Count; i++)
-                _enemies[i].SelectAndAnnounceNextIntent();
+            foreach (var root in _enemies.ToArray())
+                foreach (var companion in root.Data.Companions)
+                    Spawn(companion, 1);
+
+            foreach (var enemy in _enemies.ToArray())
+                InitializeEnemy(enemy);
+            if (CheckBattleEnd()) return;
 
             TriggerRelics(ERelicTriggerType.OnBattleStart);
             BeginPlayerTurn();
@@ -118,6 +120,9 @@ namespace AlmaAscention.Combat
         {
             if (_isBattleOver) return;
 
+            _previousTurn.Clear();
+            _previousTurn.AddRange(_thisTurn);
+            _thisTurn.Clear();
             RoundNumber++;
             OnRoundChanged?.Invoke(RoundNumber);
             Log($"--- {RoundNumber}라운드: 플레이어 턴 시작 ---");
@@ -126,6 +131,10 @@ namespace AlmaAscention.Combat
             Player.RefillTurnMana();
             DeckManager.Draw(HandSize);
             TriggerRelics(ERelicTriggerType.OnTurnStart);
+            ApplyHandEffects();
+            foreach (var enemy in _enemies.ToArray())
+                if (enemy.Status.IsAlive)
+                    foreach (var mechanic in enemy.Mechanics) mechanic.OnRoundStart(RoundNumber);
 
             SetState(EBattleState.PlayerTurn);
             CheckBattleEnd();
@@ -133,7 +142,7 @@ namespace AlmaAscention.Combat
 
         public bool TryPlayCard(CardInstance card, StatusController target)
         {
-            if (_isBattleOver || State != EBattleState.PlayerTurn || card == null)
+            if (_isBattleOver || _isEndingPlayerTurn || State != EBattleState.PlayerTurn || card == null)
                 return false;
 
             CombatContext ctx = BuildContext(target);
@@ -211,7 +220,7 @@ namespace AlmaAscention.Combat
 
                 EnemyRuntime enemy = turnOrder[i];
                 StatusController status = enemy.Status;
-                if (status == null || !status.IsAlive) continue;
+                if (status == null || !status.IsAlive || enemy.FirstActionRound > RoundNumber) continue;
 
                 status.ProcessTurnStartStatuses();
 
@@ -223,8 +232,11 @@ namespace AlmaAscention.Combat
                 }
                 else if (enemy.CurrentIntent != null)
                 {
+                    var action = enemy.CurrentIntent;
                     yield return StartCoroutine(EnemyActionExecutor.ExecutePatternRoutine(
-                        status, Player, enemy.CurrentIntent, () => _isBattleOver, Log));
+                        status, Player, action, () => _isBattleOver || !Player.IsAlive, Log));
+                    if (status.IsAlive && Player.IsAlive)
+                        foreach (var mechanic in enemy.Mechanics) mechanic.OnActionFinished(action);
                 }
 
                 if (_isBattleOver) yield break;
@@ -235,7 +247,7 @@ namespace AlmaAscention.Combat
 
                 if (CheckBattleEnd()) yield break;
 
-                if (status.IsAlive)
+                if (status.IsAlive && !isStunned)
                     enemy.SelectAndAnnounceNextIntent();
             }
 
@@ -247,6 +259,7 @@ namespace AlmaAscention.Combat
         private bool CheckBattleEnd()
         {
             if (_isBattleOver) return true;
+            ResolveDeaths();
 
             if (Player == null || !Player.IsAlive)
             {
@@ -285,6 +298,7 @@ namespace AlmaAscention.Combat
         {
             if (_isBattleOver) return;
             _isBattleOver = true;
+            TeardownSubscriptions();
 
             if (CardExecutor != null)
                 CardExecutor.ClearQueue();
@@ -299,7 +313,7 @@ namespace AlmaAscention.Combat
             OnBattleEnded?.Invoke(playerWon);
         }
 
-        private CombatContext BuildContext(StatusController primaryTarget)
+        public CombatContext BuildContext(StatusController primaryTarget)
         {
             return new CombatContext
             {
@@ -343,6 +357,7 @@ namespace AlmaAscention.Combat
                 DeckManager.DiscardFromHand(card.InstanceGUID);
             }
 
+            RecordPlayerCard(card, context);
             TriggerRelics(ERelicTriggerType.OnCardPlayed, context.PrimaryTarget);
 
             if (DeckManager.HandCards.Count == 0)
@@ -366,7 +381,7 @@ namespace AlmaAscention.Combat
 
         private void HandlePlayerManaChanged(int currentMana, int maxMana)
         {
-            if (!_isBattleOver && State == EBattleState.PlayerTurn && currentMana == 0)
+            if (!_isBattleOver && !_isEndingPlayerTurn && State == EBattleState.PlayerTurn && currentMana == 0)
             {
                 TriggerRelics(ERelicTriggerType.OnManaDepleted);
             }
@@ -374,6 +389,10 @@ namespace AlmaAscention.Combat
 
         private void HandleCombatDamageTaken(StatusController target, StatusController attacker, int blockedDmg, int lostHp)
         {
+            if (!_isBattleOver && target != null && _enemyStatusCache.Contains(target))
+                foreach (var mechanic in target.GetComponent<EnemyRuntime>().Mechanics)
+                    mechanic.OnDamage(attacker, blockedDmg, lostHp);
+
             if (!_isBattleOver && target == Player && lostHp > 0 && Player.IsAlive)
             {
                 TriggerRelics(ERelicTriggerType.OnDamaged);
@@ -382,8 +401,9 @@ namespace AlmaAscention.Combat
 
         private void HandleCombatCharacterDied(StatusController victim, StatusController killer)
         {
-            if (!_isBattleOver && victim != null && victim.TeamID == 1)
+            if (!_isBattleOver && victim != null && _enemyStatusCache.Contains(victim))
             {
+                _deaths.Enqueue((victim.GetComponent<EnemyRuntime>(), killer));
                 TriggerRelics(ERelicTriggerType.OnEnemyKilled);
             }
         }
@@ -408,7 +428,11 @@ namespace AlmaAscention.Combat
         private void TeardownSubscriptions()
         {
             if (Player != null)
+            {
                 Player.OnManaChanged -= HandlePlayerManaChanged;
+                if (PotionManager != null && Player.OnTryInterceptFatalDamage == PotionManager.TryConsumeResurrectPotion)
+                    Player.OnTryInterceptFatalDamage = null;
+            }
             if (DeckManager != null)
             {
                 DeckManager.CardExhausted -= HandleCardExhausted;
@@ -417,6 +441,8 @@ namespace AlmaAscention.Combat
             if (CardExecutor != null)
                 CardExecutor.OnAfterCardPlayed -= HandleAfterCardPlayed;
 
+            foreach (var enemy in _enemies)
+                if (enemy != null && enemy.Status != null) enemy.Status.IncomingHitFilter = null;
             CombatEvents.OnDamageTaken -= HandleCombatDamageTaken;
             CombatEvents.OnCharacterDied -= HandleCombatCharacterDied;
         }

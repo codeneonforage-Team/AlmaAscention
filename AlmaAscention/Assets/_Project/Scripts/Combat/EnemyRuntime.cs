@@ -5,10 +5,6 @@ using CNF.AbilitySystem;
 
 namespace AlmaAscention.Combat
 {
-    // StatusController랑 EnemyBrain 연결해주는 몬스터 1체짜리 전투 런타임 컴포넌트임.
-    // 현재 의도/페이즈/행동 기회 번호/쿨다운/직전 패턴 이런 건 다 EnemyBrain이 들고 있고,
-    // 여긴 그 상태를 StatusController랑 UI(EnemyIntentView)에 이어주는 얇은 어댑터일 뿐임.
-    // HP는 StatusController가 유일한 소스라 여기서 따로 안 들고 있음.
     [RequireComponent(typeof(StatusController))]
     public class EnemyRuntime : MonoBehaviour
     {
@@ -17,12 +13,19 @@ namespace AlmaAscention.Combat
             internal EnemyBrain.Snapshot Brain;
             internal MonsterSkillPatternData Intent;
             internal string[] SeenPatternIds;
+            internal EnemyMechanic[] Mechanics;
+            internal int FirstActionRound, RemainingCharge;
+            internal MonsterSkillPatternData ChargedAction;
         }
 
         public Snapshot CaptureSnapshot() => new Snapshot
         {
             Brain = _brain.CaptureSnapshot(),
             Intent = CurrentIntent,
+            Mechanics = Array.ConvertAll(_mechanics, mechanic => mechanic.Copy()),
+            FirstActionRound = FirstActionRound,
+            RemainingCharge = _remainingCharge,
+            ChargedAction = _chargedAction,
             SeenPatternIds = new System.Collections.Generic.List<string>(_seenPatternIds).ToArray()
         };
 
@@ -30,6 +33,11 @@ namespace AlmaAscention.Combat
         {
             _brain.RestoreSnapshot(snapshot.Brain);
             CurrentIntent = snapshot.Intent;
+            _mechanics = Array.ConvertAll(snapshot.Mechanics, mechanic => mechanic.Copy());
+            foreach (var mechanic in _mechanics) mechanic.Bind(this);
+            FirstActionRound = snapshot.FirstActionRound;
+            _remainingCharge = snapshot.RemainingCharge;
+            _chargedAction = snapshot.ChargedAction;
             _seenPatternIds.Clear();
             foreach (var id in snapshot.SeenPatternIds) _seenPatternIds.Add(id);
             OnIntentChanged?.Invoke(this);
@@ -37,6 +45,51 @@ namespace AlmaAscention.Combat
         public MonsterDataSO Data { get; private set; }
         public StatusController Status { get; private set; }
         public MonsterSkillPatternData CurrentIntent { get; private set; }
+
+        public BattleFlow Battle { get; internal set; }
+        public int FirstActionRound { get; internal set; }
+        private EnemyMechanic[] _mechanics = Array.Empty<EnemyMechanic>();
+        public System.Collections.Generic.IReadOnlyList<EnemyMechanic> Mechanics => _mechanics;
+
+        private int FilterHit(StatusController attacker, int damage)
+        {
+            foreach (var mechanic in _mechanics)
+            {
+                damage = mechanic.ModifyHit(attacker, damage);
+                if (damage <= 0) return 0;
+            }
+            return damage;
+        }
+
+        private MonsterSkillPatternData _chargedAction;
+        private int _remainingCharge;
+
+        private void AdvanceCharge()
+        {
+            if (_remainingCharge <= 0)
+            {
+                CurrentIntent = _chargedAction;
+                _chargedAction = null;
+                return;
+            }
+            CurrentIntent = new MonsterSkillPatternData
+            {
+                PatternID = _chargedAction.PatternID + "_Charge",
+                PatternName = $"{_chargedAction.PatternName} 충전 · {_remainingCharge}턴",
+                IntentType = EMonsterIntentType.Buff,
+                BaseDamage = 0,
+                HitCount = 0
+            };
+            _remainingCharge--;
+        }
+
+        public void ReplaceIntent(MonsterSkillPatternData intent)
+        {
+            _chargedAction = null;
+            _remainingCharge = 0;
+            CurrentIntent = intent;
+            OnIntentChanged?.Invoke(this);
+        }
 
         private EnemyBrain _brain;
         private StatusController _previewTarget;
@@ -58,8 +111,20 @@ namespace AlmaAscention.Combat
             Data = data;
             Status = status;
             _previewTarget = previewTarget;
-            _brain = new EnemyBrain(data, random);
+            _brain = new EnemyBrain(data, random, this);
+            var mechanics = new System.Collections.Generic.List<EnemyMechanic>();
+            foreach (var config in data.Mechanics)
+            {
+                if (config == null) continue;
+                var mechanic = config.CreateRuntime();
+                mechanic.Bind(this);
+                mechanics.Add(mechanic);
+            }
+            _mechanics = mechanics.ToArray();
+            status.IncomingHitFilter = FilterHit;
             _seenPatternIds.Clear();
+            _chargedAction = null;
+            _remainingCharge = 0;
             CurrentIntent = null;
         }
 
@@ -85,7 +150,21 @@ namespace AlmaAscention.Combat
             }
 
             float ratio = Status.MaxHP > 0 ? (float)Status.CurrentHP / Status.MaxHP : 0f;
-            CurrentIntent = _brain.SelectNextPattern(ratio);
+            var previous = CurrentPhase;
+            if (_chargedAction != null)
+                AdvanceCharge();
+            else
+            {
+                CurrentIntent = _brain.SelectNextPattern(ratio);
+                if (CurrentIntent != null && CurrentIntent.ChargeTurns > 0)
+                {
+                    _chargedAction = CurrentIntent;
+                    _remainingCharge = CurrentIntent.ChargeTurns;
+                    AdvanceCharge();
+                }
+            }
+            if (previous != CurrentPhase)
+                foreach (var mechanic in _mechanics) mechanic.OnPhaseEntered(CurrentPhase);
 
             // 14번 재액의 단안경 연동: 이번 전투에서 이미 한 번 선택/수행했던 행동을 다시 예고할 때 RepeatActionMark 부여
             if (CurrentIntent != null)
@@ -135,6 +214,8 @@ namespace AlmaAscention.Combat
 
         private void OnDestroy()
         {
+            if (Status != null && Status.IncomingHitFilter == FilterHit)
+                Status.IncomingHitFilter = null;
             OnIntentChanged = null;
         }
     }

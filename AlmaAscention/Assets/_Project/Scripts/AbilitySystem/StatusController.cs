@@ -52,10 +52,30 @@ namespace CNF.AbilitySystem
     {
         [Header("소속 진영 (0 = 플레이어, 1 = 몬스터)")]
         public int TeamID = 0;
+        internal Func<StatusController, int, int> IncomingHitFilter;
 
         [Header("기본 전투 자원")]
         [SerializeField] private int _currentHP = 80;
         [SerializeField] private int _maxHP = 80;
+        private StatusController _healthOwner;
+        internal StatusController HealthOwner => _healthOwner != null ? _healthOwner : this;
+        private int PoolHP
+        {
+            get => HealthOwner._currentHP;
+            set => HealthOwner._currentHP = value;
+        }
+        private int PoolMaxHP
+        {
+            get => HealthOwner._maxHP;
+            set => HealthOwner._maxHP = value;
+        }
+
+        // Body parts share HP but keep their own block, statuses and action slots.
+        internal void ShareHealthWith(StatusController owner)
+        {
+            _healthOwner = owner.HealthOwner;
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
+        }
         [SerializeField] private int _currentMana = 3;
         [SerializeField] private int _maxMana = 3;
         [SerializeField] private int _block = 0;
@@ -64,12 +84,12 @@ namespace CNF.AbilitySystem
         public int ShockExplosionThreshold = 4;
         public int ShockExplosionDamage = 10;
 
-        public int CurrentHP => _currentHP;
-        public int MaxHP => _maxHP;
+        public int CurrentHP => PoolHP;
+        public int MaxHP => PoolMaxHP;
         public int CurrentMana => _currentMana;
         public int MaxMana => _maxMana;
         public int Block => _block;
-        public bool IsAlive => _currentHP > 0 && !_isDeathHandled;
+        public bool IsAlive => PoolHP > 0 && !HealthOwner._isDeathHandled;
 
         private bool _isDeathHandled;
 
@@ -96,8 +116,9 @@ namespace CNF.AbilitySystem
 
         public void InitializeStats(int currentHP, int maxHP, int maxMana = 3)
         {
-            _maxHP = Mathf.Max(1, maxHP);
-            _currentHP = Mathf.Clamp(currentHP, 0, _maxHP);
+            _healthOwner = null;
+            PoolMaxHP = Mathf.Max(1, maxHP);
+            PoolHP = Mathf.Clamp(currentHP, 0, PoolMaxHP);
             _maxMana = maxMana;
             _currentMana = maxMana;
             _block = 0;
@@ -105,7 +126,7 @@ namespace CNF.AbilitySystem
             _receivedHitCounterFromAttacker = 0;
             _onEveryThirdHitInflictStatuses.Clear();
 
-            OnHPChanged?.Invoke(_currentHP, _maxHP);
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
             OnBlockChanged?.Invoke(_block);
             OnManaChanged?.Invoke(_currentMana, _maxMana);
         }
@@ -135,8 +156,8 @@ namespace CNF.AbilitySystem
         public StatusSnapshot CaptureSnapshot()
         {
             return new StatusSnapshot(
-                _currentHP,
-                _maxHP,
+                PoolHP,
+                PoolMaxHP,
                 _currentMana,
                 _maxMana,
                 _block,
@@ -151,8 +172,8 @@ namespace CNF.AbilitySystem
         /// </summary>
         public void RestoreSnapshot(StatusSnapshot snapshot)
         {
-            _maxHP = Mathf.Max(1, snapshot.MaxHP);
-            _currentHP = Mathf.Clamp(snapshot.CurrentHP, 0, _maxHP);
+            PoolMaxHP = Mathf.Max(1, snapshot.MaxHP);
+            PoolHP = Mathf.Clamp(snapshot.CurrentHP, 0, PoolMaxHP);
             _maxMana = snapshot.MaxMana;
             _currentMana = snapshot.CurrentMana;
             _block = Mathf.Max(0, snapshot.Block);
@@ -179,7 +200,7 @@ namespace CNF.AbilitySystem
                 }
             }
 
-            OnHPChanged?.Invoke(_currentHP, _maxHP);
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
             OnBlockChanged?.Invoke(_block);
             OnManaChanged?.Invoke(_currentMana, _maxMana);
             OnAnyStatusChanged?.Invoke();
@@ -375,6 +396,11 @@ namespace CNF.AbilitySystem
         {
             if (finalDamage <= 0 || !IsAlive) return 0;
 
+            if (IncomingHitFilter != null)
+            {
+                finalDamage = IncomingHitFilter(attacker, finalDamage);
+                if (finalDamage <= 0) return 0;
+            }
             int remaining = finalDamage;
             int absorbed = 0;
 
@@ -446,17 +472,17 @@ namespace CNF.AbilitySystem
         {
             if (damage <= 0 || !IsAlive) return 0;
 
-            int prevHP = _currentHP;
-            _currentHP = Mathf.Max(0, _currentHP - damage);
-            int actualLostHP = prevHP - _currentHP;
+            int prevHP = PoolHP;
+            PoolHP = Mathf.Max(0, PoolHP - damage);
+            int actualLostHP = prevHP - PoolHP;
 
-            OnHPChanged?.Invoke(_currentHP, _maxHP);
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
             SyncPlayerHPIfNeeded();
 
             // 항상 사망 판정(OnCharacterDied)보다 피격 이벤트(OnDamageTaken)가 시간순으로 먼저 발행되도록 보장
             CombatEvents.RaiseDamageTaken(this, attacker, absorbedBlock, actualLostHP);
 
-            if (_currentHP == 0)
+            if (PoolHP == 0)
             {
                 if (OnTryInterceptFatalDamage != null && OnTryInterceptFatalDamage.Invoke(this))
                 {
@@ -464,9 +490,11 @@ namespace CNF.AbilitySystem
                     return actualLostHP;
                 }
 
-                _isDeathHandled = true;
-                OnDeath?.Invoke(this);
-                CombatEvents.RaiseCharacterDied(this, attacker);
+                // A linked boss drops one kill/reward, regardless of which body took the last hit.
+                var victim = HealthOwner;
+                victim._isDeathHandled = true;
+                victim.OnDeath?.Invoke(victim);
+                CombatEvents.RaiseCharacterDied(victim, attacker);
             }
 
             return actualLostHP;
@@ -474,28 +502,28 @@ namespace CNF.AbilitySystem
 
         public void Heal(int amount)
         {
-            if (amount <= 0 || (_currentHP <= 0 && _isDeathHandled)) return;
-            int prev = _currentHP;
-            _currentHP = Mathf.Clamp(_currentHP + amount, 1, _maxHP);
-            int actualHealed = _currentHP - prev;
+            if (amount <= 0 || (PoolHP <= 0 && HealthOwner._isDeathHandled)) return;
+            int prev = PoolHP;
+            PoolHP = Mathf.Clamp(PoolHP + amount, 1, PoolMaxHP);
+            int actualHealed = PoolHP - prev;
 
-            OnHPChanged?.Invoke(_currentHP, _maxHP);
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
             SyncPlayerHPIfNeeded();
 
             if (actualHealed > 0)
-                CombatEvents.RaiseHealed(this, actualHealed, _currentHP);
+                CombatEvents.RaiseHealed(this, actualHealed, PoolHP);
         }
 
         public void AddMaxHP(int amount, bool healAddedAmount = true)
         {
             if (amount == 0) return;
-            _maxHP = Mathf.Max(1, _maxHP + amount);
+            PoolMaxHP = Mathf.Max(1, PoolMaxHP + amount);
             if (healAddedAmount && amount > 0)
-                _currentHP = Mathf.Min(_maxHP, _currentHP + amount);
+                PoolHP = Mathf.Min(PoolMaxHP, PoolHP + amount);
             else
-                _currentHP = Mathf.Min(_currentHP, _maxHP);
+                PoolHP = Mathf.Min(PoolHP, PoolMaxHP);
 
-            OnHPChanged?.Invoke(_currentHP, _maxHP);
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
             SyncPlayerHPIfNeeded();
         }
 
@@ -505,8 +533,8 @@ namespace CNF.AbilitySystem
         public void SetExactCurrentHP(int exactHP)
         {
             if (!IsAlive) return;
-            _currentHP = Mathf.Clamp(exactHP, 1, _maxHP);
-            OnHPChanged?.Invoke(_currentHP, _maxHP);
+            PoolHP = Mathf.Clamp(exactHP, 1, PoolMaxHP);
+            OnHPChanged?.Invoke(PoolHP, PoolMaxHP);
             SyncPlayerHPIfNeeded();
         }
 
@@ -652,8 +680,8 @@ namespace CNF.AbilitySystem
                         SetStatus(key, stacks + 1);
                         if (stacks >= 4)
                         {
-                            if (_maxHP <= 10)
-                                TakeDirectDamage(_currentHP);
+                            if (PoolMaxHP <= 10)
+                                TakeDirectDamage(PoolHP);
                             else
                                 AddMaxHP(-10, healAddedAmount: false);
                         }
@@ -674,7 +702,7 @@ namespace CNF.AbilitySystem
         private void SyncPlayerHPIfNeeded()
         {
             if (TeamID == 0)
-                OnSyncPersistentPlayerHP?.Invoke(_currentHP, _maxHP);
+                OnSyncPersistentPlayerHP?.Invoke(PoolHP, PoolMaxHP);
         }
     }
 }

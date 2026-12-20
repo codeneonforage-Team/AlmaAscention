@@ -78,6 +78,12 @@ namespace CNF.AbilitySystem
                 return false;
             }
 
+            if (card.LockedRounds > 0)
+            {
+                failReason = $"카드 봉인 · {card.LockedRounds}턴";
+                return false;
+            }
+
             if (context.Caster == null || !context.Caster.IsAlive)
             {
                 failReason = "시전자가 행동 불능 상태입니다.";

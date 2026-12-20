@@ -29,7 +29,10 @@ public sealed class CardUI : MonoBehaviour
     public void Display(CardInstance card, CombatContext context, bool playable)
     {
         if (card == null || card.Data == null) return;
-        Set(nameText, card.DisplayName);
+        string name = card.DisplayName;
+        if (card.LockedRounds > 0) name += $" [봉인 {card.LockedRounds}]";
+        if (card.DamageOnPlay > 0) name += $" [사용 시 피해 {card.DamageOnPlay}]";
+        Set(nameText, name);
         Set(costText, card.IsXCost ? "X" : card.CurrentCost.ToString());
         Set(descriptionText, card.GetDynamicDescription(context));
         SetArt(card.Data.CardArt);

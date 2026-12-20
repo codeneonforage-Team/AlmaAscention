@@ -71,7 +71,21 @@ namespace AlmaAscention.Combat
 
             if (!string.IsNullOrEmpty(pattern.SummonMonsterID))
             {
-                onLog?.Invoke($"[미구현] {DescribeName(actor)}의 [{pattern.PatternName}] 소환 요청 (SummonMonsterID={pattern.SummonMonsterID})은 이 샌드박스 범위 밖입니다.");
+                var summoner = actor.GetComponent<EnemyRuntime>();
+                var data = DataManager.Instance?.GetMonster(pattern.SummonMonsterID);
+                if (summoner == null || summoner.Battle == null || data == null)
+                    onLog?.Invoke($"소환 실패 · {pattern.SummonMonsterID}");
+                else
+                    summoner.Battle.Summon(data);
+            }
+
+            if (pattern.Effects == null || pattern.Effects.Count == 0) yield break;
+            var owner = actor.GetComponent<EnemyRuntime>();
+            if (owner == null || owner.Battle == null) yield break;
+            foreach (var effect in pattern.Effects)
+            {
+                if (!actor.IsAlive || isBattleOver()) yield break;
+                if (effect != null) effect.Execute(owner);
             }
         }
 

@@ -1,3 +1,4 @@
+using AlmaAscention.Combat;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -23,6 +24,8 @@ namespace CNF.Data
         public EMonsterIntentType IntentType = EMonsterIntentType.Attack;
 
         [Header("행동 수치")]
+        [Tooltip("실제 공격 전에 충전할 적 행동 횟수")]
+        [Min(0)] public int ChargeTurns;
         public int BaseDamage = 8;
         public int HitCount = 1;
         public int BlockGain = 0;
@@ -31,6 +34,12 @@ namespace CNF.Data
         public int StatusStacks = 0;
         public bool ApplyStatusToSelf = false;
         public string SummonMonsterID;
+        [Tooltip("기본 공격, 방어, 상태 부여 후 순서대로 실행")]
+        public List<EnemyEffectSO> Effects = new();
+        [Min(0)] public int MaxUsesPerBattle;
+        [Range(0, 1)] public float MinHPRatioCondition;
+        [Min(0)] public int FirstOpportunity;
+        public bool RequireLastSurvivor;
 
         [Header("AI 선택 조건 (언리얼 CNF_AIController 조건부 패턴 데이터)")]
         public float SelectionWeight = 1.0f;
@@ -86,20 +95,21 @@ namespace CNF.Data
                 if (phase.HPRatioThreshold > previousThreshold || phase.HPRatioThreshold < 0f)
                     errors.Add($"{phase.PhaseName}: 체력 기준은 이전 페이즈 이하이고 0 이상이어야 합니다.");
                 previousThreshold = phase.HPRatioThreshold;
+                if (Passive) continue;
                 if (phase.Patterns == null || phase.Patterns.Count == 0)
                 {
                     errors.Add($"{phase.PhaseName}: 패턴이 없습니다.");
                     continue;
                 }
-                bool hasNormal = false;
+
                 foreach (var pattern in phase.Patterns)
                 {
                     if (pattern == null) { errors.Add($"{phase.PhaseName}: 빈 패턴이 있습니다."); continue; }
-                    if (!pattern.IsSpecialPattern) hasNormal = true;
+                    if (pattern.MinHPRatioCondition > pattern.MaxHPRatioCondition)
+                        errors.Add($"{pattern.PatternID}: 체력 조건 범위가 잘못되었습니다.");
                     if (string.IsNullOrWhiteSpace(pattern.PatternID) || !patternIds.Add(pattern.PatternID))
                         errors.Add($"{phase.PhaseName}: 패턴 ID가 비었거나 중복됩니다 ({pattern.PatternID}).");
                 }
-                if (!hasNormal) errors.Add($"{phase.PhaseName}: 일반 패턴이 최소 1개 필요합니다.");
             }
             return errors;
         }
@@ -114,6 +124,14 @@ namespace CNF.Data
 #endif
         [Header("1. 기본 식별 정보")]
         public string MonsterID;
+        [Header("행동 및 기믹")]
+        public EnemyBehaviorSO Behavior;
+        public List<EnemyMechanicSO> Mechanics = new();
+        [Tooltip("장치, 자판기 등 스스로 행동하지 않는 개체")]
+        public bool Passive;
+        [Tooltip("전투 시작 시 함께 배치할 개체. 중복 등록 가능")]
+        public List<MonsterDataSO> Companions = new();
+        [Header("몬스터 정보")]
         public string MonsterName;
         public EMonsterGrade Grade = EMonsterGrade.Normal;
         public int StageAppearance = 1;
