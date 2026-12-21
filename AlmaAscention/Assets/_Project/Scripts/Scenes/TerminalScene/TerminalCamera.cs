@@ -1,11 +1,10 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
 /// 로비(TerminalScene) 전용 쿼터뷰 카메라.
 /// 1) 줌 인 + 시야 제한 비네팅으로 플레이어 주변 시야를 제한합니다.
-/// 2) 플레이어 이동 시 일정 시차(Time Lag) + 데드존 이후 부드럽게 따라가는 카메라 워킹을 제공합니다.
+/// 2) 지연 없이 플레이어와 1:1 동시에 이동하며, 로비 경계 밖 여백이 보이지 않도록 클램프합니다.
 /// 3) 현재 2D 쿼터뷰 배경(QuarterView2D)과 추후 3D/2.5D 전환(QuarterView3D) 모드를 모두 지원합니다.
 /// </summary>
 [RequireComponent(typeof(Camera))]
@@ -18,12 +17,6 @@ public sealed class TerminalCamera : MonoBehaviour
 
         [Tooltip("추후 2.5D/3D 로비 전환 시 카메라를 기울여 내려다보는 쿼터뷰")]
         QuarterView3D
-    }
-
-    private struct PositionSample
-    {
-        public float Time;
-        public Vector3 Position;
     }
 
     [Header("View Mode (로비 쿼터뷰)")]
@@ -41,16 +34,8 @@ public sealed class TerminalCamera : MonoBehaviour
     [SerializeField, Range(0f, 0.95f)] private float visionVignetteOpacity = 0.62f;
     [SerializeField, Range(0.2f, 0.85f)] private float clearVisionRadius = 0.44f;
 
-    [Header("Delayed Camera Working (이동 시차 추종)")]
+    [Header("Target (플레이어와 동시 이동)")]
     [SerializeField] private Transform target;
-    [SerializeField, Range(0f, 0.8f), Tooltip("플레이어 이동 후 카메라가 반응하기까지 발생하는 시차(초)")]
-    private float followDelaySeconds = 0.22f;
-    [SerializeField, Range(0f, 2.5f), Tooltip("이 반경 내의 미세 이동은 카메라가 즉시 반응하지 않습니다.")]
-    private float deadzoneRadius = 0.40f;
-    [SerializeField, Range(0.05f, 1.5f), Tooltip("시차 이후 목표 지점으로 부드럽게 따라가는 시간(초)")]
-    private float followSmoothTime = 0.36f;
-    [SerializeField, Range(0f, 1.5f), Tooltip("이동 방향으로 시선을 살짝 앞당기는 리드 거리")]
-    private float moveLookAhead = 0.35f;
 
     [Header("Map Bounds (20 x 10 로비 경계 클램프)")]
     [SerializeField] private bool clampToWorldBounds = true;
@@ -58,13 +43,6 @@ public sealed class TerminalCamera : MonoBehaviour
     [SerializeField] private Vector2 worldBoundsMax = new Vector2(10f, 5f);
 
     private Camera view;
-    private readonly Queue<PositionSample> sampleQueue = new Queue<PositionSample>(32);
-    private Vector2 delayedFocusPoint;
-    private Vector2 currentFocusPoint;
-    private Vector2 focusVelocity;
-    private Vector3 previousTargetPos;
-    private bool initialized;
-
     private GameObject vignetteCanvasObj;
     private Image vignetteImage;
     private static Sprite cachedVignetteSprite;
@@ -81,12 +59,6 @@ public sealed class TerminalCamera : MonoBehaviour
     {
         get => zoomedOrthoSize;
         set => zoomedOrthoSize = Mathf.Clamp(value, 1.5f, 5.0f);
-    }
-
-    public float FollowDelaySeconds
-    {
-        get => followDelaySeconds;
-        set => followDelaySeconds = Mathf.Clamp(value, 0f, 0.8f);
     }
 
     private void Awake()
@@ -120,66 +92,16 @@ public sealed class TerminalCamera : MonoBehaviour
             }
         }
 
-        if (!initialized)
-            SnapToTarget();
-
-        float dt = Time.deltaTime;
-        float now = Time.time;
-
         // 1) 줌 인 적용 (시야 제한)
         float effectiveOrtho = ComputeEffectiveOrthoSize();
         view.orthographic = true;
         view.orthographicSize = effectiveOrtho;
 
-        // 2) 플레이어 위치 이력을 기록하고 followDelaySeconds 만큼 과거 위치를 꺼내 시차(Time Lag) 생성
-        Vector3 targetPos = target.position;
-        Vector2 moveDir = Vector2.zero;
-        if (dt > 0.0001f)
-        {
-            Vector3 delta = targetPos - previousTargetPos;
-            if (delta.sqrMagnitude > 0.000001f)
-                moveDir = ((Vector2)delta).normalized;
-        }
-        previousTargetPos = targetPos;
+        // 2) 지연/감쇠 없이 플레이어 위치와 1:1 동시에 이동 (+ 로비 경계 클램프)
+        Vector2 focus = new Vector2(target.position.x + framingOffset.x, target.position.y + framingOffset.y);
+        focus = ClampFocusToWorldBounds(focus, effectiveOrtho);
 
-        Vector3 desiredSample = new Vector3(
-            targetPos.x + framingOffset.x + moveDir.x * moveLookAhead,
-            targetPos.y + framingOffset.y + moveDir.y * moveLookAhead,
-            targetPos.z);
-        sampleQueue.Enqueue(new PositionSample { Time = now, Position = desiredSample });
-
-        Vector3 laggedPos = desiredSample;
-        float cutoff = now - followDelaySeconds;
-        while (sampleQueue.Count > 1 && sampleQueue.Peek().Time <= cutoff)
-        {
-            laggedPos = sampleQueue.Dequeue().Position;
-        }
-        if (sampleQueue.Count > 0 && sampleQueue.Peek().Time <= cutoff)
-        {
-            laggedPos = sampleQueue.Peek().Position;
-        }
-
-        // 3) 소프트 데드존: 지연된 플레이어 위치가 데드존 밖으로 나갈 때만 목표 포커스 이동
-        Vector2 lagged2D = new Vector2(laggedPos.x, laggedPos.y);
-        Vector2 toLagged = lagged2D - delayedFocusPoint;
-        float dist = toLagged.magnitude;
-        if (dist > deadzoneRadius)
-        {
-            delayedFocusPoint += toLagged.normalized * (dist - deadzoneRadius);
-        }
-
-        // 4) 부드러운 관성 추종 (SmoothDamp) + 로비 경계 클램프
-        Vector2 clampedGoal = ClampFocusToWorldBounds(delayedFocusPoint, effectiveOrtho);
-        currentFocusPoint = Vector2.SmoothDamp(
-            currentFocusPoint,
-            clampedGoal,
-            ref focusVelocity,
-            Mathf.Max(0.01f, followSmoothTime),
-            Mathf.Infinity,
-            dt);
-        currentFocusPoint = ClampFocusToWorldBounds(currentFocusPoint, effectiveOrtho);
-
-        ApplyQuarterViewTransform(currentFocusPoint);
+        ApplyQuarterViewTransform(focus);
         UpdateVisionVignetteOpacity();
     }
 
@@ -187,20 +109,12 @@ public sealed class TerminalCamera : MonoBehaviour
     {
         if (target == null) return;
         float effectiveOrtho = ComputeEffectiveOrthoSize();
+        view.orthographic = true;
         view.orthographicSize = effectiveOrtho;
 
-        Vector2 startFocus = new Vector2(target.position.x + framingOffset.x, target.position.y + framingOffset.y);
-        startFocus = ClampFocusToWorldBounds(startFocus, effectiveOrtho);
-
-        sampleQueue.Clear();
-        sampleQueue.Enqueue(new PositionSample { Time = Time.time, Position = new Vector3(startFocus.x, startFocus.y, target.position.z) });
-        delayedFocusPoint = startFocus;
-        currentFocusPoint = startFocus;
-        focusVelocity = Vector2.zero;
-        previousTargetPos = target.position;
-        initialized = true;
-
-        ApplyQuarterViewTransform(currentFocusPoint);
+        Vector2 focus = new Vector2(target.position.x + framingOffset.x, target.position.y + framingOffset.y);
+        focus = ClampFocusToWorldBounds(focus, effectiveOrtho);
+        ApplyQuarterViewTransform(focus);
     }
 
     private void ResolveTarget()
@@ -352,17 +266,11 @@ public sealed class TerminalCamera : MonoBehaviour
 
     private void OnDrawGizmosSelected()
     {
-        if (clampToWorldBounds)
-        {
-            Gizmos.color = new Color(0.25f, 0.85f, 1f, 0.7f);
-            Vector3 center = new Vector3((worldBoundsMin.x + worldBoundsMax.x) * 0.5f, (worldBoundsMin.y + worldBoundsMax.y) * 0.5f, 0f);
-            Vector3 size = new Vector3(worldBoundsMax.x - worldBoundsMin.x, worldBoundsMax.y - worldBoundsMin.y, 0.1f);
-            Gizmos.DrawWireCube(center, size);
-        }
+        if (!clampToWorldBounds) return;
 
-        Gizmos.color = new Color(1f, 0.82f, 0.25f, 0.85f);
-        Vector3 focus = Application.isPlaying ? new Vector3(delayedFocusPoint.x, delayedFocusPoint.y, 0f) : transform.position;
-        focus.z = 0f;
-        Gizmos.DrawWireSphere(focus, deadzoneRadius);
+        Gizmos.color = new Color(0.25f, 0.85f, 1f, 0.7f);
+        Vector3 center = new Vector3((worldBoundsMin.x + worldBoundsMax.x) * 0.5f, (worldBoundsMin.y + worldBoundsMax.y) * 0.5f, 0f);
+        Vector3 size = new Vector3(worldBoundsMax.x - worldBoundsMin.x, worldBoundsMax.y - worldBoundsMin.y, 0.1f);
+        Gizmos.DrawWireCube(center, size);
     }
 }
